@@ -482,6 +482,15 @@ class GerenteController extends Controller
             ->firstOrFail();
         
         $pasantia->update(['idU_jefe' => $request->idU_jefe]);
+
+        $this->crearNotificacion(
+            $jefe->idU_jefe,
+            'jefe',
+            'Nueva asignación',
+            "Has sido asignado como jefe de la pasantía \"{$pasantia->nombre_pas}\"",
+            'jefe_asignacion',
+            "/mobile/jefe/pasantias/{$pasantia->id_pasantia}"
+        );
         
         return response()->json([
             'message' => 'Jefe asignado correctamente',
@@ -505,6 +514,15 @@ class GerenteController extends Controller
         $pasantia = Pasantia::where('id_empresa', $empresa->id_empresa)
             ->where('id_pasantia', $id)
             ->firstOrFail();
+
+        $this->crearNotificacion(
+            $pasantia->jefeResponsable->idU_jefe,
+            'jefe',
+            'Desasignación',
+            "Has sido desasignado como jefe de la pasantía \"{$pasantia->nombre_pas}\"",
+            'jefe_desasignacion',
+            "/mobile/jefe/pasantias/{$pasantia->id_pasantia}"
+        );
         
         $pasantia->update(['idU_jefe' => null]);
         

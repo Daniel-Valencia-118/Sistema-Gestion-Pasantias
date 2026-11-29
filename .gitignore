@@ -3,6 +3,7 @@
 .env
 .env.backup
 .env.production
+.env.*
 .phpactor.json
 .phpunit.result.cache
 /.fleet
@@ -24,3 +25,19 @@ Config.md
 Homestead.json
 Homestead.yaml
 Thumbs.db
+*.sql
+.context
+.mcp.*
+.htaccess.*
+/public/medios
+/dist
+*.sql
+*.sql.gz
+*.zip
+
+.claude/
+.context/
+/.playwright-mcp
+docs/
+CLAUDE.md
+CLAUDE.local.md

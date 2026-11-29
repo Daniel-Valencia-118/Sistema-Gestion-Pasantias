@@ -13,6 +13,7 @@ use App\Models\Pasantia;
 use App\Models\Pasante;
 use App\Models\JefePas;
 use App\Models\Notificacion;
+use App\Traits\Notificable;
 use App\Models\Empresa;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
@@ -24,6 +25,8 @@ use Pdf;
 
 class JefeController extends Controller
 {
+    use Notificable;
+
     public function dashboard()
     {
         $user = Auth::user();
