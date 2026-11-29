@@ -31,10 +31,13 @@ class RegisterController extends Controller
         if ($request->role === 'pasante') {
             $rules = array_merge($rules, [
                 // CORRECCIÓN: 'PASANTE' cambiado a 'pasante'
-                'ru' => 'required|string|unique:pasante,ru',
-                'matricula' => 'required|string',
+                // 'ru' => 'required|string|unique:pasante,ru',
+                // 'matricula' => 'required|string',
+                'ru' => 'required|string|max:20|unique:pasante,ru',
+                'matricula' => 'required|string|max:20|unique:pasante,matricula',
                 'semestre' => 'required|integer|between:1,10',
-                'mencion' => 'required|string',
+                // 'mencion' => 'required|string',
+                'mencion' => 'required|string|max:100',
             ]);
         } elseif ($request->role === 'jefe') {
             $rules = array_merge($rules, [
@@ -52,11 +55,13 @@ class RegisterController extends Controller
             $rules = array_merge($rules, [
                 'nro_secun' => 'nullable|string|max:20',
                 // para los datos de la empresa
-                'empresa_nombre' => 'nullable|string|max:100',
+                // 'empresa_nombre' => 'nullable|string|max:100',
+                'empresa_nombre' => 'required|string|max:100|unique:empresa,nombre',
                 'empresa_direccion' => 'nullable|string|max:200',
                 'empresa_telefono' => 'nullable|string|max:20',
                 'empresa_email' => 'nullable|email|max:100',
-                'empresa_nit' => 'nullable|string|max:20',
+                // 'empresa_nit' => 'nullable|string|max:20',
+                'empresa_nit' => 'required|string|max:20|unique:empresa,nit',
             ]);
         }
 
@@ -123,11 +128,14 @@ class RegisterController extends Controller
                     // empresa EMPRESA(id_empresa, nombre, direccion, email, nit, telefono, idU_gerente)
                     DB::table('empresa')->insert([
                         'idU_gerente' => $usuario->idUser,
-                        'nombre' => $request->empresa_nombre ?? $request->nombre_user . ' Empresa',
-                        'direccion' => $request->empresa_direccion ?? 'Dirección por defecto',
+                        // 'nombre' => $request->empresa_nombre ?? $request->nombre_user . ' Empresa',
+                        // 'direccion' => $request->empresa_direccion ?? 'Dirección por defecto',
+                        'nombre' => $request->empresa_nombre,
+                        'direccion' => $request->empresa_direccion,
                         'telefono' => $request->empresa_telefono ?? $request->numero_cel,
                         'email' => $request->empresa_email ?? $request->correo,
-                        'nit' => $request->empresa_nit ?? $request->ci,
+                        // 'nit' => $request->empresa_nit ?? $request->ci,
+                        'nit' => $request->empresa_nit,
                     ]);
                     break;
             }
@@ -139,7 +147,9 @@ class RegisterController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             // Recomendable durante desarrollo para ver qué falló exactamente:
-            return response()->json(['error' => 'Error al registrar el usuario: ' . $e->getMessage()], 500);
+            // return response()->json(['error' => 'Error al registrar el usuario: ' . $e->getMessage()], 500);
+            \Log::error('Error al registrar el usuario: ' . $e->getMessage());
+            return response()->json(['error' => 'No se pudo completar el registro. Verifica los datos e intenta nuevamente.'], 500);
         }
     }
 }

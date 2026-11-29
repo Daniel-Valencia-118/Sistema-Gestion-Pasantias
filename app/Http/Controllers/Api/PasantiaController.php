@@ -18,9 +18,12 @@ class PasantiaController extends Controller
             $pasantias = Pasantia::with('empresa')->orderBy('fecha_ini', 'asc')->get();
             // ordenar pasantias por fecha de inicio ascendente
             
-            return Inertia::render('Admin/Pasantias/Publicadas', ['pasantias' => $pasantias]);
+            return response()->json(['pasantias' => $pasantias]);
+            // return Inertia::render('Admin/Pasantias/Publicadas', ['pasantias' => $pasantias]);
         } catch (\Exception $e) {
-            return back()->with('error', 'Error al cargar las pasantías: ' . $e->getMessage());
+            // return back()->with('error', 'Error al cargar las pasantías: ' . $e->getMessage());
+            \Log::error('Error al cargar las pasantías: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Error al cargar las pasantías. Intente nuevamente.'], 500);
         }
     }
 
@@ -56,7 +59,8 @@ class PasantiaController extends Controller
     public function show($id)
     {
         try {
-            $pasantia = Pasantia::with(['empresa', 'inscripciones.pasante.usuario', 'actividades', 'comentarios.pasante.usuario'])->findOrFail($id);
+            // $pasantia = Pasantia::with(['empresa', 'inscripciones.pasante.usuario', 'actividades', 'comentarios.pasante.usuario'])->findOrFail($id);
+            $pasantia = Pasantia::with(['empresa', 'inscripciones.pasante.user', 'actividades', 'comentarios.pasante.user'])->findOrFail($id);
             return response()->json($pasantia);
         } catch (\Exception $e) {
             return response()->json([
@@ -132,7 +136,8 @@ class PasantiaController extends Controller
             $origen = $request->query('origen', 'bitacoras'); // 'bitacoras' por defecto si no viene parámetro
 
             if (!$jefe) {
-                return redirect()->back()->with('error', 'No se encontró un perfil de Supervisor/Jefe asociado a este usuario.');
+                // return redirect()->back()->with('error', 'No se encontró un perfil de Supervisor/Jefe asociado a este usuario.');
+                return response()->json(['message' => 'No se encontró un perfil de Supervisor/Jefe asociado a este usuario.'], 403);
             }
 
             // 2. Traer todas las inscripciones asignadas a este jefe
@@ -141,9 +146,9 @@ class PasantiaController extends Controller
                 ->get();
 
             // Sincronizar estados (reutilizando tu trait si aplica al flujo del jefe)
-            if (method_exists($this, 'sincronizarEstadosInscripciones')) {
-                $inscripciones = $this->sincronizarEstadosInscripciones($inscripciones);
-            }
+            // if (method_exists($this, 'sincronizarEstadosInscripciones')) {
+            //     $inscripciones = $this->sincronizarEstadosInscripciones($inscripciones);
+            // }
 
             // 3. AGRUPAR POR PASANTÍA: El jefe debe ver UNA sola tarjeta por programa, no por alumno
             $tarjetas = $inscripciones->groupBy('id_pasantia')->map(function ($grupoInscripciones) {
@@ -190,13 +195,20 @@ class PasantiaController extends Controller
                 ],
             };
 
-            return Inertia::render('Jefe/Index', [
+            return response()->json([
                 'tarjetas' => $tarjetas,
                 'origen' => $origen,
                 'ui' => $uiConfig,
             ]);
+            // return Inertia::render('Jefe/Index', [
+            //     'tarjetas' => $tarjetas,
+            //     'origen' => $origen,
+            //     'ui' => $uiConfig,
+            // ]);
         } catch (\Exception $e) {
-            return back()->with('error', 'Error al procesar las tarjetas del supervisor: ' . $e->getMessage());
+            // return back()->with('error', 'Error al procesar las tarjetas del supervisor: ' . $e->getMessage());
+            \Log::error('Error al procesar las tarjetas del supervisor: ' . $e->getMessage());
+            return response()->json(['message' => 'Error al procesar las tarjetas del supervisor. Intente nuevamente.'], 500);
         }
     }
 }

@@ -44,6 +44,10 @@ class AuthController extends Controller
         // Obtener rol del usuario
         $rol = $this->getUserRole($user);
 
+        if (!$rol) {
+            return response()->json(['message' => 'Tu cuenta no tiene un rol asignado.'], 403);
+        }
+
         // Crear token de acceso
         $token = $user->createToken('mobile-token')->plainTextToken;
 

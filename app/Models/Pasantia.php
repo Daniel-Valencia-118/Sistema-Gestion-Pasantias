@@ -48,5 +48,20 @@ class Pasantia extends Model
     {
         return $this->belongsTo(JefePas::class, 'idU_jefe', 'idU_jefe');
     }
-   
+
+    public const ESTADOS_QUE_OCUPAN_CUPO = ['inscrito', 'iniciado', 'finalizado'];
+
+    public function cuposOcupados(): int
+    {
+        return $this->inscripciones()->whereIn('estado', self::ESTADOS_QUE_OCUPAN_CUPO)->count();
+    }
+
+    public function recalcularCuposDisponibles(): int
+    {
+        $disponibles = max(0, (int) $this->cupos - $this->cuposOcupados());
+        $this->update(['cupos_disponibles' => $disponibles]);
+
+        return $disponibles;
+    }
+
 }

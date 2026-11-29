@@ -36,6 +36,14 @@ class AvatarController extends Controller
             'nombre_original' => $nombreOriginal,
         ]);
         
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Foto de perfil actualizada correctamente.',
+                'avatar_url' => $user->fresh()->avatar_url,
+            ]);
+        }
+
         return redirect()->back()->with('success', 'Foto de perfil actualizada correctamente.');
     }
 }

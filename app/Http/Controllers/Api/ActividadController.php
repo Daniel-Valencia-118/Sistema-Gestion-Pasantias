@@ -12,6 +12,7 @@ use App\Models\BitacoraEva;
 use App\Models\Pasantia;
 use App\Models\Pasante;
 use App\Traits\SincronizaEstadosInscripciones;
+use App\Traits\ValidaAccesoJefe;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,7 @@ use Inertia\Inertia;
 class ActividadController extends Controller
 {
     use SincronizaEstadosInscripciones;
+    use ValidaAccesoJefe;
 
     public function index()
     {
@@ -99,6 +101,11 @@ class ActividadController extends Controller
     {
         $jefe = Auth::user()->jefePas;
         $pasantia = Pasantia::findOrFail($id_pasantia);
+
+        if (!$this->jefeSupervisaPasantia($jefe, $pasantia->id_pasantia)) {
+            return response()->json(['message' => 'No autorizado para ver esta pasantía.'], 403);
+        }
+
         $ahora = Carbon::now();
 
         $actividades = Actividad::where('id_pasantia', $id_pasantia)
@@ -148,7 +155,7 @@ class ActividadController extends Controller
         // ordenar pasantes por nombre ascendente
         $pasantes = $pasantes->sortBy('nombre')->values();
 
-        return Inertia::render('Jefe/Evaluaciones/Actividades', [
+        return response()->json([
             'pasantia' => [
                 'id' => $pasantia->id_pasantia,
                 'nombre' => $pasantia->nombre_pas
@@ -156,6 +163,14 @@ class ActividadController extends Controller
             'actividades' => $actividades,
             'pasantes' => $pasantes,
         ]);
+        // return Inertia::render('Jefe/Evaluaciones/Actividades', [
+        //     'pasantia' => [
+        //         'id' => $pasantia->id_pasantia,
+        //         'nombre' => $pasantia->nombre_pas
+        //     ],
+        //     'actividades' => $actividades,
+        //     'pasantes' => $pasantes,
+        // ]);
     }
 
     /**
@@ -164,6 +179,11 @@ class ActividadController extends Controller
     public function obtenerDetalle($id)
     {
         $actividad = Actividad::findOrFail($id);
+
+        if (!$this->jefeSupervisaPasantia(Auth::user()->jefePas, $actividad->id_pasantia)) {
+            return response()->json(['message' => 'No autorizado para ver esta actividad.'], 403);
+        }
+
         return response()->json($actividad);
     }
 
@@ -173,10 +193,20 @@ class ActividadController extends Controller
     public function obtenerProgresos($id)
     {
         $actividad = Actividad::findOrFail($id);
+        $jefe = Auth::user()->jefePas;
+
+        if (!$this->jefeSupervisaPasantia($jefe, $actividad->id_pasantia)) {
+            return response()->json(['message' => 'No autorizado para ver esta actividad.'], 403);
+        }
+
+        $pasantesDelJefe = Inscripcion::where('idU_jefe', $jefe->idU_jefe)
+            ->where('id_pasantia', $actividad->id_pasantia)
+            ->pluck('idU_pasante');
 
         // Obtenemos solo los progresos vinculados a esta actividad
         // solo el progreso más reciente por pasante para esta actividad
         $progresos = ProgresoAct::where('id_actividad', $id)
+            ->whereIn('idU_pasante', $pasantesDelJefe)
             ->with(['pasante.user'])
             ->get()
             ->map(function($progreso) use ($actividad) {

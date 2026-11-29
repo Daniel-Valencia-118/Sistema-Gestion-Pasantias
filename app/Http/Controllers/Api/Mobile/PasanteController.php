@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Pasante;
 use App\Models\Pasantia;
+use App\Models\Actividad;
 use App\Models\Empresa;
 use App\Models\Inscripcion;
 use App\Models\BitacoraEva;
@@ -15,14 +16,17 @@ use App\Models\JefePas;
 use App\Models\Mensaje;
 use App\Models\MensajePas;
 use App\Traits\Notificable;
+use App\Traits\SincronizaEstadosInscripciones;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 
 class PasanteController extends Controller
 {   
     use Notificable;
+    use SincronizaEstadosInscripciones;
     
     public function perfil()
     {
@@ -164,10 +168,11 @@ class PasanteController extends Controller
             ->get()
             ->map(function($pasantia) use ($pasante, $inscritoIds, $pasantiasActivas, $empresasActivas) {
                 // Calcular cupos disponibles
-                $inscritosActivos = $pasantia->inscripciones()
-                    ->whereIn('estado', ['inscrito', 'iniciado','finalizado'])
-                    ->count();
-                $cuposDisponibles = $pasantia->cupos - $inscritosActivos;
+                // $inscritosActivos = $pasantia->inscripciones()
+                //     ->whereIn('estado', ['inscrito', 'iniciado','finalizado'])
+                //     ->count();
+                // $cuposDisponibles = $pasantia->cupos - $inscritosActivos;
+                $cuposDisponibles = $pasantia->cupos - $pasantia->cuposOcupados();
                 
                 // Verificar si ya está inscrito
                 $yaInscrito = in_array($pasantia->id_pasantia, $inscritoIds);
@@ -287,13 +292,17 @@ class PasanteController extends Controller
             // 1. Obtener la pasantía con su empresa
             $pasantia = Pasantia::with(['empresa.gerente.user'])
                 ->where('estado', 'ABIERTA')
+                ->lockForUpdate()
                 ->findOrFail($id);
-            
+
+            Pasante::where('idU_pasante', $pasante->idU_pasante)->lockForUpdate()->first();
+
             // 2. Verificar cupos disponibles
-            $inscritosActivos = $pasantia->inscripciones()
-                ->whereIn('estado', ['inscrito', 'iniciado'])
-                ->count();
-            $cuposDisponibles = $pasantia->cupos - $inscritosActivos;
+            // $inscritosActivos = $pasantia->inscripciones()
+            //     ->whereIn('estado', ['inscrito', 'iniciado'])
+            //     ->count();
+            // $cuposDisponibles = $pasantia->cupos - $inscritosActivos;
+            $cuposDisponibles = $pasantia->cupos - $pasantia->cuposOcupados();
             
             if ($cuposDisponibles <= 0) {
                 return response()->json([
@@ -362,17 +371,22 @@ class PasanteController extends Controller
             ]);
             
             // 5. Verificar si con esta inscripción se llenaron los cupos
-            $totalInscritos = Inscripcion::where('id_pasantia', $id)
-                ->whereIn('estado', ['inscrito', 'iniciado', 'finalizado'])
-                ->count();
-            
+            // $totalInscritos = Inscripcion::where('id_pasantia', $id)
+            //     ->whereIn('estado', ['inscrito', 'iniciado', 'finalizado'])
+            //     ->count();
+            $totalInscritos = $pasantia->cuposOcupados();
+
             $cambioEstado = false;
             if ($totalInscritos >= $pasantia->cupos) {
                 $pasantia->estado = 'INICIADO';
                 $pasantia->save();
+                $this->sincronizarInscripcionesDePasantia($pasantia);
                 $cambioEstado = true;
             }
 
+            $pasantia->recalcularCuposDisponibles();
+
+            $gerente = $pasantia->empresa->gerente;
 
             // Notificación de cupos completados
             if ($totalInscritos == $pasantia->cupos && $gerente) {
@@ -385,8 +399,7 @@ class PasanteController extends Controller
                     '/mobile/gerente/pasantias'
                 );
             }
-            
-            $gerente = $pasantia->empresa->gerente;
+
             if ($gerente) {
                 $this->crearNotificacion(
                     $gerente->idU_gerente,
@@ -400,7 +413,6 @@ class PasanteController extends Controller
             
             DB::commit();
 
-            
             // // =============================================
             // // NOTIFICACIÓN: Nuevo inscrito para el GERENTE
             // // =============================================
@@ -415,7 +427,7 @@ class PasanteController extends Controller
             //         '/gerente/pasantias/'
             //     );
             // }
-            
+
             // // =============================================
             // // NOTIFICACIÓN: Cupos completados (si aplica)
             // // =============================================
@@ -429,19 +441,26 @@ class PasanteController extends Controller
             //         '/gerente/pasantias/'
             //     );
             // }
-            
-            // return response()->json([
-            //     'success' => true,
-            //     'message' => '¡Te has inscrito correctamente a la pasantía!',
-            //     'inscripcion' => $inscripcion,
-            //     'cupos_completados' => $cambioEstado
-            // ]);
-            
-        } catch (\Exception $e) {
+
+            return response()->json([
+                'success' => true,
+                'message' => '¡Te has inscrito correctamente a la pasantía!',
+                'inscripcion' => $inscripcion,
+                'cupos_completados' => $cambioEstado
+            ]);
+
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
             DB::rollBack();
             return response()->json([
                 'success' => false,
-                'message' => 'Error al inscribirse: ' . $e->getMessage()
+                'message' => 'La pasantía no existe o ya no está abierta a inscripciones.'
+            ], 404);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Error al inscribirse: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al inscribirse. Intente nuevamente.'
             ], 500);
         }
     }
@@ -659,7 +678,11 @@ class PasanteController extends Controller
             'descripcion' => 'nullable|string',
             'porcentaje' => 'required|integer|min:0|max:100',
         ]);
-        
+
+        if (!$this->tieneInscripcionActivaEnActividad($pasante, $request->id_actividad)) {
+            return response()->json(['success' => false, 'message' => 'No estás inscrito en la pasantía de esta actividad.'], 403);
+        }
+
         $progreso = ProgresoAct::create([
             'descripcion' => $request->descripcion,
             'porcentaje' => $request->porcentaje,
@@ -685,7 +708,11 @@ class PasanteController extends Controller
             'comentario' => 'required|string',
             'nota' => 'required|integer|min:0|max:100',
         ]);
-        
+
+        if (!$this->tieneInscripcionActivaEnActividad($pasante, $request->id_actividad)) {
+            return response()->json(['success' => false, 'message' => 'No estás inscrito en la pasantía de esta actividad.'], 403);
+        }
+
         $autoeva = AutoEva::where('idU_pasante', $pasante->idU_pasante)
             ->where('id_actividad', $request->id_actividad)
             ->first();
@@ -1066,7 +1093,11 @@ class PasanteController extends Controller
             'id_contacto' => 'required|integer',
             'mensaje' => 'required|string|max:1000',
         ]);
-        
+
+        if (!$this->esContactoPermitido($pasante, $request->tipo, $request->id_contacto)) {
+            return response()->json(['success' => false, 'message' => 'No puedes enviar mensajes a este contacto.'], 403);
+        }
+
         if ($request->tipo === 'jefe') {
             $jefe = JefePas::findOrFail($request->id_contacto);
             
@@ -1129,6 +1160,39 @@ class PasanteController extends Controller
             'success' => true,
             'mensaje' => $mensajeRetorno,
         ]);
+    }
+
+    private function tieneInscripcionActivaEnActividad($pasante, $idActividad): bool
+    {
+        $actividad = Actividad::find($idActividad);
+
+        if (!$actividad) {
+            return false;
+        }
+
+        return Inscripcion::where('idU_pasante', $pasante->idU_pasante)
+            ->where('id_pasantia', $actividad->id_pasantia)
+            ->whereIn('estado', ['inscrito', 'iniciado'])
+            ->exists();
+    }
+
+    private function esContactoPermitido($pasante, $tipo, $idContacto): bool
+    {
+        if ($tipo === 'jefe') {
+            return Inscripcion::where('idU_pasante', $pasante->idU_pasante)
+                ->where('idU_jefe', $idContacto)
+                ->exists();
+        }
+
+        if ((int) $idContacto === (int) $pasante->idU_pasante) {
+            return false;
+        }
+
+        $misPasantias = Inscripcion::where('idU_pasante', $pasante->idU_pasante)->pluck('id_pasantia');
+
+        return Inscripcion::where('idU_pasante', $idContacto)
+            ->whereIn('id_pasantia', $misPasantias)
+            ->exists();
     }
 
 }

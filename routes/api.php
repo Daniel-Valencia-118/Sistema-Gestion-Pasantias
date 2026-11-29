@@ -26,7 +26,7 @@ Route::get('/mobile/test', function () {
     return response()->json(['message' => 'Conexión exitosa con el backend! Yooy el pro']);
 });
 
-Route::post('/mobile/login', [AuthController::class, 'login']);
+Route::post('/mobile/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
 
 // Página de Registro
 Route::get('/mobile/register', function () {
@@ -36,10 +36,10 @@ Route::get('/mobile/register', function () {
     return response()->json([
         'empresas' => $empresas // Enviamos la lista a React
     ]);
-})->name('register');
+})->name('mobile.register');
 
 // Ruta del formulario (Endpoint único)
-Route::post('/mobile/registro', [RegisterController::class, 'store'])->name('registro.store');
+Route::post('/mobile/registro', [RegisterController::class, 'store'])->name('mobile.registro.store');
 
 // Ruta de la página amigable de aviso
 // Route::get('/mobile/registro/pendiente', function () {
@@ -57,7 +57,8 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::get('/mobile/notificaciones', [App\Http\Controllers\Api\NotificacionController::class, 'index']);
         Route::patch('/mobile/notificaciones/{id}/leer', [App\Http\Controllers\Api\NotificacionController::class, 'marcarLeida']);
         Route::patch('/mobile/notificaciones/marcar-todas', [App\Http\Controllers\Api\NotificacionController::class, 'marcarTodasLeidas']);
-        Route::post('/avatar/actualizar', [App\Http\Controllers\AvatarController::class, 'update'])->name('avatar.update');
+        // Route::post('/avatar/actualizar', [App\Http\Controllers\AvatarController::class, 'update'])->name('mobile.avatar.update');
+        Route::post('/mobile/avatar/actualizar', [App\Http\Controllers\AvatarController::class, 'update'])->name('mobile.avatar.update');
         
             // Rutas para >> ROL GERENTE <<
         Route::middleware(['role:gerente'])->prefix('/mobile/gerente')->group(function () {
@@ -87,6 +88,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::patch('/pasantias/{id}/abrir', [GerenteController::class, 'abrirPasantia']);
         Route::get('/pasantias/{id}/inscritos', [GerenteController::class, 'obtenerInscritos']);
         Route::patch('/pasantias/{id}/iniciar', [GerenteController::class, 'iniciarPasantia']);
+        Route::patch('/pasantias/{id}/finalizar', [GerenteController::class, 'finalizarPasantia']);
         Route::get('/pasantias/{id}/actividades', [GerenteController::class, 'obtenerActividades']);
         Route::patch('/pasantias/{id}/asignar-jefe-pasantia', [GerenteController::class, 'asignarJefePasantia']);
         Route::patch('/pasantias/{id}/designar-jefe-pasantia', [GerenteController::class, 'designarJefePasantia']);
@@ -147,73 +149,77 @@ Route::middleware(['auth:sanctum'])->group(function () {
 // Route::middleware(['', ''])->prefix('/mobile/admin')->group(function () {
 Route::middleware(['auth:sanctum', 'role:admin'])->prefix('/mobile/admin')->group(function () {
 
-    Route::get('/dashboard', [DashboardController::class, 'index'])->name('admin.dashboard');
+    Route::get('/dashboard', [DashboardController::class, 'index'])->name('mobile.admin.dashboard');
     
-    Route::get('/perfil', [AdminController::class, 'perfil'])->name('admin.perfil');
-    Route::put('/perfil', [AdminController::class, 'updatePerfil'])->name('admin.perfil.update');
+    Route::get('/perfil', [AdminController::class, 'perfil'])->name('mobile.admin.perfil');
+    Route::put('/perfil', [AdminController::class, 'updatePerfil'])->name('mobile.admin.perfil.update');
 
-    Route::get('/configuracion', [ConfiguracionController::class, 'edit'])->name('admin.configuracion.edit');
+    Route::get('/configuracion', [ConfiguracionController::class, 'edit'])->name('mobile.admin.configuracion.edit');
     // Usamos POST en lugar de PUT porque la carga de archivos multipart/form-data suele dar problemas con PUT en Laravel
-    Route::post('/configuracion', [ConfiguracionController::class, 'update'])->name('admin.configuracion.update');
+    Route::post('/configuracion', [ConfiguracionController::class, 'update'])->name('mobile.admin.configuracion.update');
 
     // Listar, crear y actualizar Usuarios 
-    Route::get('/usuarios', [AdminController::class, 'listarTodosUsuarios'])->name('admin.usuarios.index');
+    Route::get('/usuarios', [AdminController::class, 'listarTodosUsuarios'])->name('mobile.admin.usuarios.index');
     // Route::post('/usuarios', [AdminController::class, 'crearUsuario'])->name('admin.usuarios.store');
     // Route::put('/usuarios/{id}', [AdminController::class, 'updateUser'])->name('admin.usuarios.update');
     // Route::delete('/usuarios/{id}', [AdminController::class, 'eliminarUsuario'])->name('admin.usuarios.destroy');
-    Route::patch('/usuarios/{id}/estado', [AdminController::class, 'toggleEstado'])->name('admin.usuarios.estado');
+    Route::patch('/usuarios/{id}/estado', [AdminController::class, 'toggleEstado'])->name('mobile.admin.usuarios.estado');
         
-    Route::get('/solicitudes', [AdminController::class, 'listarSolicitudes'])->name('admin.solicitudes.index');
-    Route::patch('/users/{user}/procesar-aprobacion', [AdminController::class, 'procesarAprobacion'])->name('admin.usuarios.solicitudes');
+    Route::get('/solicitudes', [AdminController::class, 'listarSolicitudes'])->name('mobile.admin.solicitudes.index');
+    Route::patch('/users/{user}/procesar-aprobacion', [AdminController::class, 'procesarAprobacion'])->name('mobile.admin.usuarios.solicitudes');
 
-    Route::get('/administradores', [AdminController::class, 'listarAdministradores'])->name('admin.administradores.index');
-    Route::post('/administradores', [AdminController::class, 'storeAdmin'])->name('admin.administradores.store');
+    Route::get('/administradores', [AdminController::class, 'listarAdministradores'])->name('mobile.admin.administradores.index');
+    Route::post('/administradores', [AdminController::class, 'storeAdmin'])->name('mobile.admin.administradores.store');
 
-    Route::get('/gerentes', [AdminController::class, 'listarGerentes'])->name('admin.gerentes.index');
-    Route::put('/gerentes/{id}', [AdminController::class, 'updateGerente'])->name('admin.usuarios.gerente.update');
+    Route::get('/gerentes', [AdminController::class, 'listarGerentes'])->name('mobile.admin.gerentes.index');
+    Route::post('/gerentes', [AdminController::class, 'crearGerente'])->name('mobile.admin.gerentes.store');
+    Route::put('/gerentes/{id}', [AdminController::class, 'updateGerente'])->name('mobile.admin.usuarios.gerente.update');
+    Route::delete('/gerentes/{id}', [AdminController::class, 'eliminarGerente'])->name('mobile.admin.gerentes.destroy');
 
-    Route::get('/jefes', [AdminController::class, 'listarJefes'])->name('admin.jefes.index');
-    Route::put('/jefes/{id}', [AdminController::class, 'updateJefe'])->name('admin.usuarios.jefe.update');
+    Route::get('/jefes', [AdminController::class, 'listarJefes'])->name('mobile.admin.jefes.index');
+    Route::put('/jefes/{id}', [AdminController::class, 'updateJefe'])->name('mobile.admin.usuarios.jefe.update');
 
-    Route::get('/tutores', [AdminController::class, 'listarTutores'])->name('admin.tutores.index');
-    Route::put('/tutores/{id}', [AdminController::class, 'updateTutor'])->name('admin.usuarios.tutor.update');
+    Route::get('/tutores', [AdminController::class, 'listarTutores'])->name('mobile.admin.tutores.index');
+    Route::put('/tutores/{id}', [AdminController::class, 'updateTutor'])->name('mobile.admin.usuarios.tutor.update');
 
-    Route::get('/pasantes', [AdminController::class, 'listarPasantes'])->name('admin.pasantes.index');
-    Route::put('/pasantes/{id}', [AdminController::class, 'updatePasante'])->name('admin.usuarios.pasante.update');
+    Route::get('/pasantes', [AdminController::class, 'listarPasantes'])->name('mobile.admin.pasantes.index');
+    Route::post('/pasantes', [AdminController::class, 'crearPasante'])->name('mobile.admin.pasantes.store');
+    Route::put('/pasantes/{id}', [AdminController::class, 'updatePasante'])->name('mobile.admin.usuarios.pasante.update');
+    Route::delete('/pasantes/{id}', [AdminController::class, 'eliminarPasante'])->name('mobile.admin.pasantes.destroy');
 
     // Empresas
-    Route::get('/empresas', [EmpresaController::class, 'index'])->name('admin.empresas');
-    Route::put('/empresas/{id}', [EmpresaController::class, 'update'])->name('admin.empresas.update');
+    Route::get('/empresas', [EmpresaController::class, 'index'])->name('mobile.admin.empresas');
+    Route::put('/empresas/{id}', [EmpresaController::class, 'update'])->name('mobile.admin.empresas.update');
 
     // Pasantías
-    Route::get('/pasantias', [PasantiaController::class, 'index'])->name('admin.pasantias.index');
+    Route::get('/pasantias', [PasantiaController::class, 'index'])->name('mobile.admin.pasantias.index');
 });
 
 
 // Route::middleware(['', ''])->prefix('/mobile/jefe')->group(function () {
 Route::middleware(['auth:sanctum', 'role:jefe'])->prefix('/mobile/jefe')->group(function () {
-    Route::get('/perfil', [JefeController::class, 'perfil'])->name('jefe.perfil');
-    Route::put('/perfil', [JefeController::class, 'actualizarPerfil'])->name('jefe.actualizarPerfil');
-    Route::get('/dashboard', [JefeController::class, 'dashboard'])->name('jefe.dashboard');
+    Route::get('/perfil', [JefeController::class, 'perfil'])->name('mobile.jefe.perfil');
+    Route::put('/perfil', [JefeController::class, 'actualizarPerfil'])->name('mobile.jefe.actualizarPerfil');
+    Route::get('/dashboard', [JefeController::class, 'dashboard'])->name('mobile.jefe.dashboard');
     // Route::get('', function () {
     //     return Inertia::render('/Dashboard/Dashboard');
     // })->name('jefe.dashboard');
 
-    Route::get('/pasantes', [JefeController::class, 'pasantes'])->name('jefe.pasantes');
+    Route::get('/pasantes', [JefeController::class, 'pasantes'])->name('mobile.jefe.pasantes');
     // Route::get('/pasantes/{id_pasantia}', [JefeController::class, 'misPasantes'])->name('jefe.pasantes.show');
 
-    Route::get('/pasantias', [JefeController::class, 'misPasantias'])->name('jefe.pasantias');
+    Route::get('/pasantias', [JefeController::class, 'misPasantias'])->name('mobile.jefe.pasantias');
     // pagina de tarjetas de pasantias a cargo del jefe
-    Route::get('/pasantias/tarjetas', [PasantiaController::class, 'tarjetas'])->name('jefe.pasantias.tarjetas');
+    Route::get('/pasantias/tarjetas', [PasantiaController::class, 'tarjetas'])->name('mobile.jefe.pasantias.tarjetas');
 
-    Route::get('/seguimiento', [JefeController::class, 'seguimientoPasantes'])->name('jefe.seguimiento');
-    Route::get('/evaluaciones/bitacoras/{id_pasantia}/{id_pasante}', [JefeController::class, 'showPasantiaBitacoras'])->name('pasantias.bitacoras');
-    Route::post('/bitacoras/evaluar', [JefeController::class, 'evaluarBitacora'])->name('jefe.evaluarBitacora');
+    Route::get('/seguimiento', [JefeController::class, 'seguimientoPasantes'])->name('mobile.jefe.seguimiento');
+    Route::get('/evaluaciones/bitacoras/{id_pasantia}/{id_pasante}', [JefeController::class, 'showPasantiaBitacoras'])->name('mobile.pasantias.bitacoras');
+    Route::post('/bitacoras/evaluar', [JefeController::class, 'evaluarBitacora'])->name('mobile.jefe.evaluarBitacora');
 
     // Listado de actividades filtrado por pasantía
-    Route::get('/actividades/{id_pasantia}', [ActividadController::class, 'actividadesPasantia'])->name('jefe.actividades.index');
-    Route::get('/actividades/detalle/{id}', [ActividadController::class, 'obtenerDetalle'])->name('jefe.actividades.detalle');
-    Route::get('/actividades/progresos/{id}', [ActividadController::class, 'obtenerProgresos'])->name('jefe.actividades.progresos');
+    Route::get('/actividades/{id_pasantia}', [ActividadController::class, 'actividadesPasantia'])->name('mobile.jefe.actividades.index');
+    Route::get('/actividades/detalle/{id}', [ActividadController::class, 'obtenerDetalle'])->name('mobile.jefe.actividades.detalle');
+    Route::get('/actividades/progresos/{id}', [ActividadController::class, 'obtenerProgresos'])->name('mobile.jefe.actividades.progresos');
 
     // Ruta de asignación existente
     // Route::post('/actividades/asignar', [ActividadController::class, 'asignarActividad'])->name('asignarActividad');
@@ -221,14 +227,14 @@ Route::middleware(['auth:sanctum', 'role:jefe'])->prefix('/mobile/jefe')->group(
     // Route::get('/bitacora/crear', [JefeController::class, 'crearBitacora'])->name('jefe.bitacora.crear');
     // Route::get('/bitacora/{id}/editar', [JefeController::class, 'editarBitacora'])->name('jefe.bitacora.editar');
     // Route::post('/bitacora/guardar', [JefeController::class, 'guardarBitacora'])->name('jefe.bitacora.guardar');
-    Route::post('/bitacoras/comentario', [JefeController::class, 'storeComentario'])->name('jefe.comentarioActividad');
+    Route::post('/bitacoras/comentario', [JefeController::class, 'storeComentario'])->name('mobile.jefe.comentarioActividad');
 
-    Route::get('/informes/redactar', [JefeController::class, 'redactarInforme'])->name('informes.redactar');
+    Route::get('/informes/redactar', [JefeController::class, 'redactarInforme'])->name('mobile.informes.redactar');
     Route::get('/api/informes/verificar-status', [JefeController::class, 'verificarStatusInscripcion']);
-    Route::post('/informes/generar', [JefeController::class, 'generarInforme'])->name('jefe.informes.generar');
+    Route::post('/informes/generar', [JefeController::class, 'generarInforme'])->name('mobile.jefe.informes.generar');
 
     // 1. Nueva ruta base para ver las tarjetas de las pasantías
-    Route::get('/informes/historial', [InformeFinController::class, 'indexHistorialPasantias'])->name('jefe.informes.index');
+    Route::get('/informes/historial', [InformeFinController::class, 'indexHistorialPasantias'])->name('mobile.jefe.informes.index');
     // 2. Ruta modificada para ver el historial específico de una pasantía
     // Route::get('/informes/historial/{id_pasantia}', [InformeFinController::class, 'informesHistorial'])->name('jefe.informes.historial');
 
@@ -240,9 +246,9 @@ Route::middleware(['auth:sanctum', 'role:jefe'])->prefix('/mobile/jefe')->group(
     // Route::post('/comunicacion/enviar-mensaje', [JefeController::class, 'enviarMensaje'])->name('jefe.mensajes.enviar');
     // Route::get('/comunicacion/mensajes-enviados', [JefeController::class, 'mensajesEnviados'])->name('jefe.mensajes.enviados');
     // Rutas del Chat para el Jefe
-    Route::get('/mensajes', [MensajeJefeController::class, 'index'])->name('jefe.mensajes.index');
-    Route::get('/mensajes/{idContacto}', [MensajeJefeController::class, 'getMensajes'])->name('jefe.mensajes.show');
-    Route::post('/mensajes', [MensajeJefeController::class, 'enviarMensaje'])->name('jefe.mensajes.store');
+    Route::get('/mensajes', [MensajeJefeController::class, 'index'])->name('mobile.jefe.mensajes.index');
+    Route::get('/mensajes/{idContacto}', [MensajeJefeController::class, 'getMensajes'])->name('mobile.jefe.mensajes.show');
+    Route::post('/mensajes', [MensajeJefeController::class, 'enviarMensaje'])->name('mobile.jefe.mensajes.store');
 });
 
 //Antiguo 

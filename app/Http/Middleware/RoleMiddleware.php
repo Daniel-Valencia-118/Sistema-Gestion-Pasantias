@@ -26,6 +26,12 @@ class RoleMiddleware
             ], 401);
         }
         
+        if (!$user->estado_cuenta || $user->estado_aprobacion !== 'aprobado') {
+            return response()->json([
+                'message' => 'Tu cuenta está deshabilitada o no ha sido aprobada.'
+            ], 403);
+        }
+
         // Determinar el rol del usuario
         $userRole = $this->getUserRole($user);
         

@@ -24,7 +24,8 @@ class DashboardController extends Controller
             'usuarios' => User::count(),
             'pasantes' => Pasante::count(),
             'empresas' => Empresa::count(),
-            'pasantias_activas' => Pasantia::where('estado', 'activo')->count(),
+            // 'pasantias_activas' => Pasantia::where('estado', 'activo')->count(),
+            'pasantias_activas' => Pasantia::whereIn('estado', ['ABIERTA', 'INICIADO'])->count(),
             // Agregamos solicitudes pendientes (ejemplo: usuarios sin rol o estado específico)
             'solicitudes_pendientes' => User::whereDoesntHave('pasante')
                                         ->whereDoesntHave('jefePas')

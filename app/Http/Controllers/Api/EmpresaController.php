@@ -22,7 +22,8 @@ class EmpresaController extends Controller
     {
         $empresas = Empresa::with('gerente.user')->get();
         $gerentes = Gerente::with('user')->get();
-        return Inertia::render('Admin/Empresas/Index', ['empresas' => $empresas, 'gerentesDisponibles' => $gerentes]);
+        return response()->json(['empresas' => $empresas, 'gerentesDisponibles' => $gerentes]);
+        // return Inertia::render('Admin/Empresas/Index', ['empresas' => $empresas, 'gerentesDisponibles' => $gerentes]);
     }
 
     public function store(Request $request)
@@ -74,11 +75,14 @@ class EmpresaController extends Controller
             $empresa->update($validated);
 
             DB::commit();
-            return back()->with('success', 'Empresa actualizada exitosamente.');    
+            // return back()->with('success', 'Empresa actualizada exitosamente.');
+            return response()->json(['success' => true, 'message' => 'Empresa actualizada exitosamente.']);
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Error al actualizar la empresa: ' . $e->getMessage());
+            // return back()->with('error', 'Error al actualizar la empresa: ' . $e->getMessage());
+            \Log::error('Error al actualizar la empresa: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Error al actualizar la empresa. Intente nuevamente.'], 500);
         }
     }
 
@@ -87,7 +91,8 @@ class EmpresaController extends Controller
     {
         try {
             // Carga la empresa con todas sus relaciones anidadas de forma óptima
-            $empresa = Empresa::with(['gerente.user', 'jefesPas.user', 'pasantias'])->findOrFail($id);
+            // $empresa = Empresa::with(['gerente.user', 'jefesPas.user', 'pasantias'])->findOrFail($id);
+            $empresa = Empresa::with(['gerente.user', 'jefes.user', 'pasantias'])->findOrFail($id);
             
             // Retorna la vista de Inertia pasando la información como "props"
             return Inertia::render('Admin/Empresas/Detalles', [

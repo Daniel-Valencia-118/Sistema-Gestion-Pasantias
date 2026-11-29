@@ -17,6 +17,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 //use App\Models\InformeFin;
 use App\Models\HistorialInforme;
 use App\Traits\Notificable;
+use App\Traits\SincronizaEstadosInscripciones;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -24,6 +25,7 @@ use Inertia\Inertia;
 class InscripcionController extends Controller
 {   
     use Notificable;
+    use SincronizaEstadosInscripciones;
     // Vista de pasantías disponibles para inscribirse
     public function index()
     {
@@ -295,33 +297,33 @@ class InscripcionController extends Controller
      * @param \Illuminate\Database\Eloquent\Collection $inscripciones
      * @return \Illuminate\Database\Eloquent\Collection (inscripciones actualizadas)
      */
-    private function sincronizarEstadosInscripciones($inscripciones)
-    {
-        foreach ($inscripciones as $inscripcion) {
-            $estadoPasantia = $inscripcion->pasantia->estado;
-            $estadoInscripcion = $inscripcion->estado;
-            $actualizado = false;
-            
-            // Regla 1: Si la pasantía está ABIERTA, la inscripción debe estar 'inscrito'
-            if ($estadoPasantia === 'ABIERTA' && $estadoInscripcion !== 'finalizado') {
-                $inscripcion->estado = 'iniciado';
-                $actualizado = true;
-            }
-            
-            // Regla 2: Si la pasantía está INICIADO, la inscripción debe estar 'iniciado'
-            if ($estadoPasantia === 'INICIADO' && $estadoInscripcion !== 'finalizado') {
-                $inscripcion->estado = 'iniciado';
-                $actualizado = true;
-            }
-            // Guardar cambios si es necesario
-            if ($actualizado) {
-                $inscripcion->save();
-            }
-        }
-        
-        // Refrescar la colección con los datos actualizados
-        return $inscripciones->fresh();
-    }    
+    // private function sincronizarEstadosInscripciones($inscripciones)
+    // {
+    //     foreach ($inscripciones as $inscripcion) {
+    //         $estadoPasantia = $inscripcion->pasantia->estado;
+    //         $estadoInscripcion = $inscripcion->estado;
+    //         $actualizado = false;
+    //
+    //         // Regla 1: Si la pasantía está ABIERTA, la inscripción debe estar 'inscrito'
+    //         if ($estadoPasantia === 'ABIERTA' && $estadoInscripcion !== 'finalizado') {
+    //             $inscripcion->estado = 'iniciado';
+    //             $actualizado = true;
+    //         }
+    //
+    //         // Regla 2: Si la pasantía está INICIADO, la inscripción debe estar 'iniciado'
+    //         if ($estadoPasantia === 'INICIADO' && $estadoInscripcion !== 'finalizado') {
+    //             $inscripcion->estado = 'iniciado';
+    //             $actualizado = true;
+    //         }
+    //         // Guardar cambios si es necesario
+    //         if ($actualizado) {
+    //             $inscripcion->save();
+    //         }
+    //     }
+    //
+    //     // Refrescar la colección con los datos actualizados
+    //     return $inscripciones->fresh();
+    // }    
 
 // =============================================
     // PASANTÍAS INSCRITAS (inscrito o iniciado)

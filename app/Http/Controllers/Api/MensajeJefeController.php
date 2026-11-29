@@ -12,11 +12,13 @@ use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Carbon\Carbon;
 use App\Traits\Notificable;
+use App\Traits\ValidaAccesoJefe;
 
 
 class MensajeJefeController extends Controller
 {
     use Notificable;
+    use ValidaAccesoJefe;
 
     // public function index()
     // {
@@ -79,7 +81,8 @@ class MensajeJefeController extends Controller
     {
         // $user = Auth::user();
         // $jefe = $user->jefePas; // Asumiendo relación en el modelo User
-        $jefe = JefePas::with('user')->find(26); // Traer al jefe con ID = 26 para pruebas
+        // $jefe = JefePas::with('user')->find(26); // Traer al jefe con ID = 26 para pruebas
+        $jefe = Auth::user()->jefePas;
 
         // Obtener inscripciones utilizando la sintaxis correcta whereIn
         $inscripciones = Inscripcion::with(['pasante.user', 'pasantia'])
@@ -149,8 +152,12 @@ class MensajeJefeController extends Controller
      */
     public function getMensajes($idContacto)
     {
-        // $jefe = Auth::user()->jefePas;
-        $jefe = JefePas::with('user')->find(26); // Traer al jefe con ID = 26 para pruebas
+        // $jefe = JefePas::with('user')->find(26); // Traer al jefe con ID = 26 para pruebas
+        $jefe = Auth::user()->jefePas;
+
+        if (!$this->jefeSupervisaPasante($jefe, $idContacto)) {
+            return response()->json(['message' => 'No autorizado para ver esta conversación.'], 403);
+        }
 
         $mensajes = Mensaje::where('idU_jefe', $jefe->idU_jefe)
             ->where('idU_pasante', $idContacto)
@@ -195,6 +202,11 @@ class MensajeJefeController extends Controller
         ]);
 
         $jefe = Auth::user()->jefePas;
+
+        if (!$this->jefeSupervisaPasante($jefe, $request->id_contacto)) {
+            return response()->json(['success' => false, 'message' => 'No autorizado para enviar mensajes a este pasante.'], 403);
+        }
+
         $pasante = Pasante::with('user')->findOrFail($request->id_contacto);
 
         try {
@@ -243,11 +255,13 @@ class MensajeJefeController extends Controller
                 ]
             ]);
 
-        } catch (\Throwable $e) { 
+        } catch (\Throwable $e) {
             // CAMBIO CRÍTICO: \Throwable captura tanto Excepciones como Errores severos de PHP
+            \Log::error('Error al enviar mensaje del jefe: ' . $e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Error crítico en el flujo del servidor: ' . $e->getMessage()
+                'message' => 'No se pudo enviar el mensaje. Intente nuevamente.'
             ], 500);
         }
     }

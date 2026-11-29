@@ -145,7 +145,12 @@ public function updatePerfil(Request $request)
                 return response()->json(['message' => 'Administrador registrado correctamente.']);
             } catch (\Exception $e) {
                 DB::rollBack();
-                return response()->json(['errors' => ['general' => ['Error al registrar el administrador: ' . $e->getMessage()]]], 422);
+                // return response()->json(['errors' => ['general' => ['Error al registrar el administrador: ' . $e->getMessage()]]], 422);
+                \Log::error('Error en AdminController@storeAdmin: ' . $e->getMessage());
+                return response()->json([
+                    'message' => 'Error al registrar el administrador. Intente nuevamente.',
+                    'errors' => ['general' => ['Error al registrar el administrador. Intente nuevamente.']],
+                ], 422);
             }
         }   
         
@@ -188,10 +193,18 @@ public function updatePerfil(Request $request)
     public function toggleEstado($idUser)
     {
         $user = User::findOrFail($idUser);
-        
+
+        if ((int) $user->idUser === (int) auth()->id()) {
+            return response()->json(['error' => 'No puedes deshabilitar tu propia cuenta.'], 422);
+        }
+
         // Invierte el valor booleano gracias al casting configurado en tu modelo
         $user->estado_cuenta = !$user->estado_cuenta;
         $user->save();
+
+        if (!$user->estado_cuenta) {
+            $user->tokens()->delete();
+        }
 
         return response()->json(['success' => 'Estado de cuenta actualizado correctamente.']);
     }
@@ -393,7 +406,8 @@ public function updatePerfil(Request $request)
             });
         
         // return response()->json(['data' => $pasantes]);
-        return Inertia::render('Admin/Usuarios/Pasantes', ['pasantes' => $pasantes]);
+        return response()->json(['pasantes' => $pasantes]);
+        // return Inertia::render('Admin/Usuarios/Pasantes', ['pasantes' => $pasantes]);
     } 
 
     // Ver un pasante específico con datos de su tutor
@@ -432,20 +446,35 @@ public function updatePerfil(Request $request)
     }    
     public function crearPasante(Request $request)
     {
+        // $request->validate([
+        //     'nombre_user' => 'required|string|unique:usuario,nombre_user',
+        //     'password' => 'required|string|min:6',
+        //     'numero_cel' => 'required|string',
+        //     'ci' => 'required|string|unique:usuario,ci',
+        //     'correo' => 'required|email|unique:usuario,correo',
+        //     'nombre' => 'required|string',
+        //     'ap_paterno' => 'required|string',
+        //     'ap_materno' => 'required|string',
+        //     'fecha_nac' => 'required|date',
+        //     'ru' => 'required|string|unique:pasante,ru',
+        //     'matricula' => 'required|string|unique:pasante,matricula',
+        //     'semestre' => 'required|integer|min:1|max:10',
+        //     'mencion' => 'required|string',
+        // ]);
         $request->validate([
-            'nombre_user' => 'required|string|unique:usuario,nombre_user',
-            'password' => 'required|string|min:6',
-            'numero_cel' => 'required|string',
-            'ci' => 'required|string|unique:usuario,ci',
-            'correo' => 'required|email|unique:usuario,correo',
-            'nombre' => 'required|string',
-            'ap_paterno' => 'required|string',
-            'ap_materno' => 'required|string',
+            'nombre_user' => 'required|string|max:100|unique:usuario,nombre_user',
+            'password' => 'required|string|min:8',
+            'numero_cel' => 'required|string|max:20',
+            'ci' => 'required|string|max:20|unique:usuario,ci',
+            'correo' => 'required|email|max:100|unique:usuario,correo',
+            'nombre' => 'required|string|max:50',
+            'ap_paterno' => 'required|string|max:50',
+            'ap_materno' => 'required|string|max:50',
             'fecha_nac' => 'required|date',
-            'ru' => 'required|string|unique:pasante,ru',
-            'matricula' => 'required|string|unique:pasante,matricula',
+            'ru' => 'required|string|max:20|unique:pasante,ru',
+            'matricula' => 'required|string|max:20|unique:pasante,matricula',
             'semestre' => 'required|integer|min:1|max:10',
-            'mencion' => 'required|string',
+            'mencion' => 'required|string|max:100',
         ]);
         
         try {
@@ -483,7 +512,9 @@ public function updatePerfil(Request $request)
             
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            // return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            \Log::error('Error en AdminController@crearPasante: ' . $e->getMessage());
+            return response()->json(['message' => 'No se pudo completar la operación. Intente nuevamente.'], 500);
         }
     }
     
@@ -493,15 +524,15 @@ public function updatePerfil(Request $request)
         $user = $pasante->user;
         
         $request->validate([
-            'nombre_user' => 'sometimes|string|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
-            'numero_cel' => 'sometimes|string',
-            'correo' => 'sometimes|email|unique:usuario,correo,' . $user->idUser . ',idUser',
-            'nombre' => 'sometimes|string',
-            'ap_paterno' => 'sometimes|string',
-            'ap_materno' => 'sometimes|string',
+            'nombre_user' => 'sometimes|string|max:100|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
+            'numero_cel' => 'sometimes|string|max:20',
+            'correo' => 'sometimes|email|max:100|unique:usuario,correo,' . $user->idUser . ',idUser',
+            'nombre' => 'sometimes|string|max:50',
+            'ap_paterno' => 'sometimes|string|max:50',
+            'ap_materno' => 'sometimes|string|max:50',
             'semestre' => 'sometimes|integer|min:1|max:10',
-            'mencion' => 'sometimes|string',
-            'ci' => 'sometimes|string|unique:usuario,ci,' . $user->idUser . ',idUser',
+            'mencion' => 'sometimes|string|max:100',
+            'ci' => 'sometimes|string|max:20|unique:usuario,ci,' . $user->idUser . ',idUser',
             'fecha_nac' => 'sometimes|date',
         ]);
         
@@ -518,13 +549,16 @@ public function updatePerfil(Request $request)
             // Confirmamos de forma permanente los cambios en la BD
             DB::commit();
             
-            return back()->with('success', 'Pasante actualizado exitosamente');
+            // return back()->with('success', 'Pasante actualizado exitosamente');
+            return response()->json(['success' => true, 'message' => 'Pasante actualizado exitosamente']);
 
         } catch (\Exception $e) {
             // Si ocurre un error (ej. base de datos inaccesible, fallo de integridad), deshacemos todo
             DB::rollBack();
             
-            return back()->with('error', 'Error al actualizar el pasante: ' . $e->getMessage());
+            // return back()->with('error', 'Error al actualizar el pasante: ' . $e->getMessage());
+            \Log::error('Error al actualizar el pasante: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Error al actualizar el pasante. Intente nuevamente.'], 500);
         }
     }
 
@@ -538,15 +572,57 @@ public function updatePerfil(Request $request)
         return response()->json(['message' => "Pasante {$estado}"]);
     }
     
+    // public function eliminarPasante($id)
+    // {
+    //     $pasante = Pasante::findOrFail($id);
+    //     $user = $pasante->user;
+    //
+    //     // No eliminar físicamente, solo deshabilitar
+    //     $user->update(['estado_cuenta' => false]);
+    //
+    //     return response()->json(['message' => 'Pasante deshabilitado']);
+    // }
     public function eliminarPasante($id)
     {
         $pasante = Pasante::findOrFail($id);
-        $user = $pasante->user;
-        
-        // No eliminar físicamente, solo deshabilitar
-        $user->update(['estado_cuenta' => false]);
-        
-        return response()->json(['message' => 'Pasante deshabilitado']);
+
+        if ($pasante->inscripciones()->exists()) {
+            return response()->json([
+                'message' => 'El pasante tiene inscripciones registradas y no se puede eliminar. Deshabilita su cuenta en su lugar.'
+            ], 422);
+        }
+
+        $this->eliminarCuenta($pasante->user, 'pasante');
+
+        return response()->json(['success' => true, 'message' => 'Pasante eliminado correctamente']);
+    }
+
+    public function eliminarGerente($id)
+    {
+        $gerente = Gerente::with('empresa')->findOrFail($id);
+        $empresa = $gerente->empresa;
+
+        if ($empresa && ($empresa->pasantias()->exists() || $empresa->jefes()->exists())) {
+            return response()->json([
+                'message' => 'La empresa del gerente tiene pasantías o jefes registrados y no se puede eliminar. Deshabilita su cuenta en su lugar.'
+            ], 422);
+        }
+
+        $this->eliminarCuenta($gerente->user, 'gerente');
+
+        return response()->json(['success' => true, 'message' => 'Gerente y empresa eliminados correctamente']);
+    }
+
+    private function eliminarCuenta(User $user, string $rol)
+    {
+        DB::transaction(function () use ($user, $rol) {
+            $user->tokens()->delete();
+            DB::table('notificaciones')
+                ->where('id_usuario', $user->idUser)
+                ->where('rol_usuario', $rol)
+                ->delete();
+            $user->delete();
+        });
     }
     // =============================================
     // CRUD de JEFES DE PASANTIAS
@@ -557,7 +633,8 @@ public function updatePerfil(Request $request)
     {
         // traer jefes como lo gerentes
         $jefes = JefePas::with(['user', 'empresa'])->get();
-        return Inertia::render('Admin/Usuarios/JefesPas', ['jefes' => $jefes]);
+        return response()->json(['jefes' => $jefes]);
+        // return Inertia::render('Admin/Usuarios/JefesPas', ['jefes' => $jefes]);
     }
 
     // FUNCION PARA CREAR UN JEFE DE PASANTIAS
@@ -617,10 +694,12 @@ public function updatePerfil(Request $request)
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json([
-                'message' => 'Error al crear el jefe',
-                'error' => $e->getMessage()
-            ], 500);
+            // return response()->json([
+            //     'message' => 'Error al crear el jefe',
+            //     'error' => $e->getMessage()
+            // ], 500);
+            \Log::error('Error en AdminController@crearJefe: ' . $e->getMessage());
+            return response()->json(['message' => 'Error al crear el jefe. Intente nuevamente.'], 500);
         }
     }
 
@@ -631,15 +710,15 @@ public function updatePerfil(Request $request)
         $user = $jefe->user;
 
         $request->validate([
-            'nombre_user' => 'sometimes|string|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
-            'numero_cel' => 'sometimes|string',
-            'correo' => 'sometimes|email|unique:usuario,correo,' . $user->idUser . ',idUser',
-            'nombre' => 'sometimes|string',
-            'ap_paterno' => 'sometimes|string',
-            'ap_materno' => 'sometimes|string',
-            'cargo' => 'sometimes|string',
-            'area' => 'sometimes|string',
-            'ci' => 'sometimes|string|unique:usuario,ci,' . $user->idUser . ',idUser',
+            'nombre_user' => 'sometimes|string|max:100|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
+            'numero_cel' => 'sometimes|string|max:20',
+            'correo' => 'sometimes|email|max:100|unique:usuario,correo,' . $user->idUser . ',idUser',
+            'nombre' => 'sometimes|string|max:50',
+            'ap_paterno' => 'sometimes|string|max:50',
+            'ap_materno' => 'sometimes|string|max:50',
+            'cargo' => 'sometimes|string|max:100',
+            'area' => 'sometimes|string|max:100',
+            'ci' => 'sometimes|string|max:20|unique:usuario,ci,' . $user->idUser . ',idUser',
             'fecha_nac' => 'sometimes|date',
         ]);
 
@@ -654,11 +733,14 @@ public function updatePerfil(Request $request)
 
             DB::commit();
 
-            return back()->with('success', 'Jefe de Pasantes actualizado exitosamente');
+            // return back()->with('success', 'Jefe de Pasantes actualizado exitosamente');
+            return response()->json(['success' => true, 'message' => 'Jefe de Pasantes actualizado exitosamente']);
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Error al actualizar el jefe: ' . $e->getMessage());
+            // return back()->with('error', 'Error al actualizar el jefe: ' . $e->getMessage());
+            \Log::error('Error al actualizar el jefe: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Error al actualizar el jefe. Intente nuevamente.'], 500);
         }
     }
 
@@ -747,7 +829,9 @@ public function updatePerfil(Request $request)
             
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => $e->getMessage()], 500);
+            // return response()->json(['message' => $e->getMessage()], 500);
+            \Log::error('Error en AdminController@asignarJefeAPasantes: ' . $e->getMessage());
+            return response()->json(['message' => 'No se pudo completar la operación. Intente nuevamente.'], 500);
         }
     }
 
@@ -761,28 +845,46 @@ public function updatePerfil(Request $request)
     {
         $gerentes = Gerente::with(['user', 'empresa'])->get();
         // return response()->json(['data' => $gerentes]);
-        return Inertia::render('Admin/Usuarios/Gerentes', ['gerentes' => $gerentes]);
+        return response()->json(['gerentes' => $gerentes]);
+        // return Inertia::render('Admin/Usuarios/Gerentes', ['gerentes' => $gerentes]);
     }
  
     public function crearGerente(Request $request)
     {
+        // $request->validate([
+        //     'nombre_user' => 'required|string|unique:usuario,nombre_user',
+        //     'password' => 'required|string|min:6',
+        //     'numero_cel' => 'required|string',
+        //     'ci' => 'required|string|unique:usuario,ci',
+        //     'correo' => 'required|email|unique:usuario,correo',
+        //     'nombre' => 'required|string',
+        //     'ap_paterno' => 'required|string',
+        //     'ap_materno' => 'required|string',
+        //     'fecha_nac' => 'required|date',
+        //     'nro_secun' => 'nullable|string',
+        //     // Datos de la empresa
+        //     'empresa_nombre' => 'required|string|unique:empresa,nombre',
+        //     'empresa_direccion' => 'required|string',
+        //     'empresa_email' => 'required|email',
+        //     'empresa_nit' => 'required|string|unique:empresa,nit',
+        //     'empresa_telefono' => 'required|string',
+        // ]);
         $request->validate([
-            'nombre_user' => 'required|string|unique:usuario,nombre_user',
-            'password' => 'required|string|min:6',
-            'numero_cel' => 'required|string',
-            'ci' => 'required|string|unique:usuario,ci',
-            'correo' => 'required|email|unique:usuario,correo',
-            'nombre' => 'required|string',
-            'ap_paterno' => 'required|string',
-            'ap_materno' => 'required|string',
+            'nombre_user' => 'required|string|max:100|unique:usuario,nombre_user',
+            'password' => 'required|string|min:8',
+            'numero_cel' => 'required|string|max:20',
+            'ci' => 'required|string|max:20|unique:usuario,ci',
+            'correo' => 'required|email|max:100|unique:usuario,correo',
+            'nombre' => 'required|string|max:50',
+            'ap_paterno' => 'required|string|max:50',
+            'ap_materno' => 'required|string|max:50',
             'fecha_nac' => 'required|date',
-            'nro_secun' => 'nullable|string',
-            // Datos de la empresa
-            'empresa_nombre' => 'required|string|unique:empresa,nombre',
-            'empresa_direccion' => 'required|string',
-            'empresa_email' => 'required|email',
-            'empresa_nit' => 'required|string|unique:empresa,nit',
-            'empresa_telefono' => 'required|string',
+            'nro_secun' => 'nullable|string|max:50',
+            'empresa_nombre' => 'required|string|max:100|unique:empresa,nombre',
+            'empresa_direccion' => 'nullable|string|max:200',
+            'empresa_email' => 'required|email|max:100',
+            'empresa_nit' => 'required|string|max:20|unique:empresa,nit',
+            'empresa_telefono' => 'nullable|string|max:20',
         ]);
         
         try {
@@ -825,7 +927,9 @@ public function updatePerfil(Request $request)
             
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            // return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            \Log::error('Error en AdminController@crearGerente: ' . $e->getMessage());
+            return response()->json(['message' => 'No se pudo completar la operación. Intente nuevamente.'], 500);
         }
     }
     
@@ -867,20 +971,20 @@ public function updatePerfil(Request $request)
         $user = $gerente->user;
         
         $request->validate([
-            'nombre_user' => 'sometimes|string|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
-            'numero_cel' => 'sometimes|string',
-            'correo' => 'sometimes|email|unique:usuario,correo,' . $user->idUser . ',idUser',
-            'nombre' => 'sometimes|string',
-            'ap_paterno' => 'sometimes|string',
-            'ap_materno' => 'sometimes|string',
-            'nro_secun' => 'nullable|string',
-            'ci' => 'sometimes|string|unique:usuario,ci,' . $user->idUser . ',idUser',
+            'nombre_user' => 'sometimes|string|max:100|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
+            'numero_cel' => 'sometimes|string|max:20',
+            'correo' => 'sometimes|email|max:100|unique:usuario,correo,' . $user->idUser . ',idUser',
+            'nombre' => 'sometimes|string|max:50',
+            'ap_paterno' => 'sometimes|string|max:50',
+            'ap_materno' => 'sometimes|string|max:50',
+            'nro_secun' => 'nullable|string|max:50',
+            'ci' => 'sometimes|string|max:20|unique:usuario,ci,' . $user->idUser . ',idUser',
                 // Datos de la empresa (si se va a actualizar)
-            'empresa_nombre' => 'sometimes|string|unique:empresa,nombre,' . ($gerente->empresa ? $gerente->empresa->id_empresa : 'null') . ',id_empresa',
-            'empresa_direccion' => 'sometimes|string',
-            'empresa_email' => 'sometimes|email',
-            'empresa_nit' => 'sometimes|string|unique:empresa,nit,' . ($gerente->empresa ? $gerente->empresa->id_empresa : 'null') . ',id_empresa',
-            'empresa_telefono' => 'sometimes|string',
+            'empresa_nombre' => 'sometimes|string|max:100|unique:empresa,nombre,' . ($gerente->empresa ? $gerente->empresa->id_empresa : 'null') . ',id_empresa',
+            'empresa_direccion' => 'sometimes|string|max:200',
+            'empresa_email' => 'sometimes|email|max:100',
+            'empresa_nit' => 'sometimes|string|max:20|unique:empresa,nit,' . ($gerente->empresa ? $gerente->empresa->id_empresa : 'null') . ',id_empresa',
+            'empresa_telefono' => 'sometimes|string|max:20',
         ]);
 
         try {
@@ -888,8 +992,19 @@ public function updatePerfil(Request $request)
             DB::beginTransaction();
 
             // 1. Actualizar datos de la empresa (si existe)
+            // if ($gerente->empresa) {
+            //     $gerente->empresa->update($request->only(['nombre', 'direccion', 'email', 'nit', 'telefono']));
+            // }
             if ($gerente->empresa) {
-                $gerente->empresa->update($request->only(['nombre', 'direccion', 'email', 'nit', 'telefono']));
+                $datosEmpresa = [];
+                foreach (['nombre', 'direccion', 'email', 'nit', 'telefono'] as $campo) {
+                    if ($request->has('empresa_' . $campo)) {
+                        $datosEmpresa[$campo] = $request->input('empresa_' . $campo);
+                    }
+                }
+                if ($datosEmpresa) {
+                    $gerente->empresa->update($datosEmpresa);
+                }
             }
 
             // 2. Actualizar datos del usuario base
@@ -901,13 +1016,16 @@ public function updatePerfil(Request $request)
             // Si todo sale bien, guardamos los cambios definitivamente
             DB::commit();
 
-            return back()->with('success', 'Gerente actualizado con éxito');
+            // return back()->with('success', 'Gerente actualizado con éxito');
+            return response()->json(['success' => true, 'message' => 'Gerente actualizado con éxito']);
 
         } catch (\Exception $e) {
             // Si algo falla, revertimos todos los cambios de las tres tablas
             DB::rollBack();
 
-            return back()->with('error', 'Error al actualizar el gerente: ' . $e->getMessage());
+            // return back()->with('error', 'Error al actualizar el gerente: ' . $e->getMessage());
+            \Log::error('Error al actualizar el gerente: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Error al actualizar el gerente. Intente nuevamente.'], 500);
         }
     }
 
@@ -943,7 +1061,9 @@ public function updatePerfil(Request $request)
             
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            // return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            \Log::error('Error en AdminController@cambiarEstadoGerente: ' . $e->getMessage());
+            return response()->json(['message' => 'No se pudo completar la operación. Intente nuevamente.'], 500);
         }
     }    
     
@@ -955,7 +1075,8 @@ public function updatePerfil(Request $request)
     {
         $tutores = TutorAca::with('user')->get();
         // return response()->json(['data' => $tutores]);
-        return Inertia::render('Admin/Usuarios/Tutores', ['tutores' => $tutores]);
+        return response()->json(['tutores' => $tutores]);
+        // return Inertia::render('Admin/Usuarios/Tutores', ['tutores' => $tutores]);
     }
 
     // Ver un tutor específico
@@ -1030,7 +1151,9 @@ public function updatePerfil(Request $request)
             
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            // return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            \Log::error('Error en AdminController@crearTutor: ' . $e->getMessage());
+            return response()->json(['message' => 'No se pudo completar la operación. Intente nuevamente.'], 500);
         }
     }
     
@@ -1040,16 +1163,16 @@ public function updatePerfil(Request $request)
         $user = $tutor->user;
         
         $request->validate([
-            'nombre_user' => 'sometimes|string|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
-            'numero_cel' => 'sometimes|string',
-            'correo' => 'sometimes|email|unique:usuario,correo,' . $user->idUser . ',idUser',
-            'nombre' => 'sometimes|string',
-            'ap_paterno' => 'sometimes|string',
-            'ap_materno' => 'sometimes|string',
-            'ci' => 'sometimes|string|unique:usuario,ci,' . $user->idUser . ',idUser',
+            'nombre_user' => 'sometimes|string|max:100|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
+            'numero_cel' => 'sometimes|string|max:20',
+            'correo' => 'sometimes|email|max:100|unique:usuario,correo,' . $user->idUser . ',idUser',
+            'nombre' => 'sometimes|string|max:50',
+            'ap_paterno' => 'sometimes|string|max:50',
+            'ap_materno' => 'sometimes|string|max:50',
+            'ci' => 'sometimes|string|max:20|unique:usuario,ci,' . $user->idUser . ',idUser',
             'fecha_nac' => 'sometimes|date',
-            'especialidad' => 'sometimes|string',
-            'grado_aca' => 'sometimes|string',
+            'especialidad' => 'sometimes|string|max:100',
+            'grado_aca' => 'sometimes|string|max:100',
         ]);
         
         try {
@@ -1065,12 +1188,15 @@ public function updatePerfil(Request $request)
             // Confirmamos los cambios de manera segura
             DB::commit();
             
-            return back()->with('success', 'Tutor actualizado exitosamente');
+            // return back()->with('success', 'Tutor actualizado exitosamente');
+            return response()->json(['success' => true, 'message' => 'Tutor actualizado exitosamente']);
 
         } catch (\Exception $e) {
             // Cancelamos cualquier cambio si ocurre un error inesperado
             DB::rollBack();
-            return back()->with('error', 'Error al actualizar el tutor: ' . $e->getMessage());
+            // return back()->with('error', 'Error al actualizar el tutor: ' . $e->getMessage());
+            \Log::error('Error al actualizar el tutor: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Error al actualizar el tutor. Intente nuevamente.'], 500);
         }
     }
 
@@ -1092,7 +1218,8 @@ public function updatePerfil(Request $request)
     {
         $admins = Administrador::with('user')->get();
         // return response()->json(['data' => $admins]);
-        return Inertia::render('Admin/Usuarios/Administradores', ['administradores' => $admins]);
+        return response()->json(['administradores' => $admins]);
+        // return Inertia::render('Admin/Usuarios/Administradores', ['administradores' => $admins]);
     }
     
     public function crearAdministrador(Request $request)
@@ -1141,7 +1268,9 @@ public function updatePerfil(Request $request)
             
         } catch (\Exception $e) {
             DB::rollBack();
-            return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            // return response()->json(['message' => 'Error: ' . $e->getMessage()], 500);
+            \Log::error('Error en AdminController@crearAdministrador: ' . $e->getMessage());
+            return response()->json(['message' => 'No se pudo completar la operación. Intente nuevamente.'], 500);
         }
     }
  

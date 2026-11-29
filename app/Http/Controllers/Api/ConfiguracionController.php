@@ -37,7 +37,7 @@ class ConfiguracionController extends Controller
             'descripcion_corta' => 'nullable|string|max:255',
             'mision'            => 'nullable|string',
             'vision'            => 'nullable|string',
-            'logo'              => 'nullable|image|mimes:jpeg,png,jpg,svg|max:2048', // 2MB Max
+            'logo'              => 'nullable|image|mimes:jpeg,png,jpg|max:2048', // 2MB Max
         ]);
 
         if ($request->hasFile('logo')) {

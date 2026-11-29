@@ -7,6 +7,7 @@ use Illuminate\Database\Seeder;
 use App\Models\User;
 use App\Models\Administrador;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class AdminUserSeeder extends Seeder
 {
@@ -16,9 +17,12 @@ class AdminUserSeeder extends Seeder
         $exists = User::where('nombre_user', 'superadmin')->exists();
         
         if (!$exists) {
+            $password = env('ADMIN_SEED_PASSWORD') ?: Str::password(16);
+
             $user = User::create([
                 'nombre_user' => 'superadmin',
-                'password' => Hash::make('12345678'),
+                // 'password' => Hash::make('12345678'),
+                'password' => Hash::make($password),
                 'numero_cel' => '00000000',
                 'ci' => '9999999',
                 'correo' => 'dvalenciat@fcpn.edu.bo',
@@ -27,8 +31,9 @@ class AdminUserSeeder extends Seeder
                 'ap_materno' => 'Sistema',
                 'fecha_nac' => '1980-01-01',
                 'estado_cuenta' => true,
+                'estado_aprobacion' => 'aprobado',
             ]);
-            
+
             Administrador::create([
                 'idU_admi' => $user->idUser,
                 'correo_secundario' => 'dvalenciat@fcpn.edu.bo',
@@ -36,7 +41,10 @@ class AdminUserSeeder extends Seeder
             
             $this->command->info('Administrador creado:');
             $this->command->info('Usuario: superadmin');
-            $this->command->info('Contraseña: 12345678');
+            // $this->command->info('Contraseña: 12345678');
+            $this->command->info(env('ADMIN_SEED_PASSWORD')
+                ? 'Contraseña: la definida en ADMIN_SEED_PASSWORD'
+                : "Contraseña generada: {$password} (cámbiela al iniciar sesión)");
         }
     }
 }

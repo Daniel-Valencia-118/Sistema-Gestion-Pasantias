@@ -14,6 +14,7 @@ use App\Models\Pasante;
 use App\Models\JefePas;
 use App\Models\Notificacion;
 use App\Traits\Notificable;
+use App\Traits\ValidaAccesoJefe;
 use App\Models\Empresa;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
@@ -26,6 +27,7 @@ use Pdf;
 class JefeController extends Controller
 {
     use Notificable;
+    use ValidaAccesoJefe;
 
     public function dashboard()
     {
@@ -669,7 +671,8 @@ class JefeController extends Controller
         // $jefe = JefePas::with('empresa')->where('idU_jefe', 14)->firstOrFail(); // Reemplaza 14 con el ID real del jefe que deseas consultar
 
         if (!$jefe) {
-            return redirect()->back()->with('error', 'Perfil de jefe no válido.');
+            // return redirect()->back()->with('error', 'Perfil de jefe no válido.');
+            return response()->json(['message' => 'Perfil de jefe no válido.'], 403);
         }
         $pasantia = Pasantia::with('empresa')->findOrFail($id_pasantia);
         $inscripciones = Inscripcion::with(['pasante.user'])
@@ -677,6 +680,10 @@ class JefeController extends Controller
             ->where('idU_jefe', $jefe->idU_jefe)
             ->where('idU_pasante', $idU_pasante)
             ->get();
+
+        if ($inscripciones->isEmpty()) {
+            return response()->json(['message' => 'No autorizado para ver este pasante.'], 403);
+        }
 
         $actividadesBase = Actividad::where('id_pasantia', $id_pasantia)
             ->orderBy('id_actividad', 'asc')
@@ -816,7 +823,12 @@ class JefeController extends Controller
         // $jefe = JefePas::with('empresa')->where('idU_jefe', 14)->firstOrFail(); // Reemplaza 14 con el ID real del jefe que deseas consultar
 
         if (!$jefe) {
-            return redirect()->back()->with('error', 'No autorizado.');
+            // return redirect()->back()->with('error', 'No autorizado.');
+            return response()->json(['error' => 'No autorizado.'], 403);
+        }
+
+        if (!$this->jefeSupervisaActividad($jefe, $request->idU_pasante, $request->id_actividad)) {
+            return response()->json(['error' => 'No autorizado para comentar en esta actividad.'], 403);
         }
 
         // Inicia la transacción de la base de datos
@@ -855,12 +867,12 @@ class JefeController extends Controller
 
             return response()->json(['success' => 'Comentario enviado exitosamente.'], 200);
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             // Cancela los cambios en la base de datos si algo falla
             DB::rollBack();
 
             // Registra el error en el archivo log de Laravel para auditoría
-            // Log::error('Error al guardar comentario: ' . $e->getMessage());
+            \Log::error('Error al guardar comentario: ' . $e->getMessage());
 
             return response()->json(['error' => 'Hubo un problema al enviar el comentario. Intente nuevamente.'], 500);
         }
@@ -871,24 +883,55 @@ class JefeController extends Controller
         $jefe = Auth::user()->jefePas;
 
         $request->validate([
-            'id_actividad' => 'required',
-            'idU_pasante' => 'required',
-            'nota' => 'required|numeric|min:0|max:100',
+            'id_actividad' => 'required|integer|exists:actividad,id_actividad',
+            'idU_pasante' => 'required|integer|exists:pasante,idU_pasante',
+            // 'nota' => 'required|numeric|min:0|max:100',
+            'nota' => 'required|integer|min:0|max:100',
             'descripcion' => 'required|string',
             'observacion' => 'required|string',
             'recomendacion' => 'required|string',
-            'estado' => 'required|string',
+            // 'estado' => 'required|string',
+            'estado' => 'required|string|max:50',
         ]);
+
+        if (!$this->jefeSupervisaActividad($jefe, $request->idU_pasante, $request->id_actividad)) {
+            return response()->json(['error' => 'No autorizado para evaluar esta actividad.'], 403);
+        }
+
+        $actividad = Actividad::find($request->id_actividad);
+        $inscripcion = Inscripcion::where('idU_pasante', $request->idU_pasante)
+            ->where('id_pasantia', $actividad->id_pasantia)
+            ->where('idU_jefe', $jefe->idU_jefe)
+            ->first();
+
+        if ($inscripcion->estado === 'finalizado' || InformeFin::where('id_inscripcion', $inscripcion->id_inscripcion)->exists()) {
+            return response()->json(['error' => 'El pasante ya tiene un informe final; no se pueden modificar sus evaluaciones.'], 422);
+        }
 
         // Iniciar la transacción
         DB::beginTransaction();
 
         try {
             // Crear la bitácora de evaluación
-            BitacoraEva::create([
+            // BitacoraEva::create([
+            //     'idU_jefe' => $jefe->idU_jefe,
+            //     'idU_pasante' => $request->idU_pasante,
+            //     'id_actividad' => $request->id_actividad,
+            //     'nota' => $request->nota,
+            //     'observacion' => $request->observacion,
+            //     'descripcion' => $request->descripcion,
+            //     'recomendacion' => $request->recomendacion,
+            //     'estado' => $request->estado,
+            //     'fecha' => now(),
+            //     'hora' => now(),
+            // ]);
+            $bitacora = BitacoraEva::where('idU_pasante', $request->idU_pasante)
+                ->where('id_actividad', $request->id_actividad)
+                ->lockForUpdate()
+                ->first();
+
+            $datos = [
                 'idU_jefe' => $jefe->idU_jefe,
-                'idU_pasante' => $request->idU_pasante,
-                'id_actividad' => $request->id_actividad,
                 'nota' => $request->nota,
                 'observacion' => $request->observacion,
                 'descripcion' => $request->descripcion,
@@ -896,18 +939,31 @@ class JefeController extends Controller
                 'estado' => $request->estado,
                 'fecha' => now(),
                 'hora' => now(),
-            ]);
+            ];
+
+            if ($bitacora) {
+                $bitacora->update($datos);
+            } else {
+                $bitacora = BitacoraEva::create($datos + [
+                    'idU_pasante' => $request->idU_pasante,
+                    'id_actividad' => $request->id_actividad,
+                ]);
+            }
 
             // Confirmar los cambios si todo sale bien
             DB::commit();
 
-            return response()->json(['success' => 'Evaluación registrada exitosamente.'], 200);
+            // return response()->json(['success' => 'Evaluación registrada exitosamente.'], 200);
+            return response()->json([
+                'success' => $bitacora->wasRecentlyCreated ? 'Evaluación registrada exitosamente.' : 'Evaluación actualizada exitosamente.',
+            ], 200);
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             // Deshacer los cambios en caso de error
             DB::rollBack();
+            \Log::error('Error al registrar evaluación: ' . $e->getMessage());
 
-            return response()->json(['error' => 'Hubo un problema al registrar la evaluación: ' . $e->getMessage()], 500);
+            return response()->json(['error' => 'Hubo un problema al registrar la evaluación. Intente nuevamente.'], 500);
         }
     }
 
@@ -1074,12 +1130,18 @@ class JefeController extends Controller
         $preselectedPasanteId = $request->query('pasante_id');
         $preselectedPasantiaId = $request->query('pasantia_id');
 
-        return Inertia::render('Jefe/Informes/Redactar', [
+        return response()->json([
             'pasantias' => $pasantias,
             'inscripciones' => $inscripciones,
             'preselectedPasanteId' => $preselectedPasanteId ? (int)$preselectedPasanteId : null,
             'preselectedPasantiaId' => $preselectedPasantiaId ? (int)$preselectedPasantiaId : null,
         ]);
+        // return Inertia::render('Jefe/Informes/Redactar', [
+        //     'pasantias' => $pasantias,
+        //     'inscripciones' => $inscripciones,
+        //     'preselectedPasanteId' => $preselectedPasanteId ? (int)$preselectedPasanteId : null,
+        //     'preselectedPasantiaId' => $preselectedPasantiaId ? (int)$preselectedPasantiaId : null,
+        // ]);
     }
 
     /**
@@ -1122,17 +1184,22 @@ class JefeController extends Controller
                 $q->select('id_actividad')->from('actividad')->where('id_pasantia', $id_pasantia);
             })->get();
 
+        $evaluadas = $bitacoras->unique('id_actividad');
+
         // RESTRICCIÓN 1: El pasante debe tener todas las actividades evaluadas
-        if ($totalActividades === 0 || $bitacoras->count() < $totalActividades) {
+        // if ($totalActividades === 0 || $bitacoras->count() < $totalActividades) {
+        if ($totalActividades === 0 || $evaluadas->count() < $totalActividades) {
             return response()->json([
                 'success' => false,
                 'error_type' => 'PENDING_EVALUATIONS',
-                'message' => "No se puede redactar el informe. El pasante tiene actividades pendientes (" . $bitacoras->count() . " de " . $totalActividades . " evaluadas)."
+                // 'message' => "No se puede redactar el informe. El pasante tiene actividades pendientes (" . $bitacoras->count() . " de " . $totalActividades . " evaluadas)."
+                'message' => "No se puede redactar el informe. El pasante tiene actividades pendientes (" . $evaluadas->count() . " de " . $totalActividades . " evaluadas)."
             ]);
         }
 
         // Calcular promedio de notas de las bitácoras
-        $promedioCalculado = round($bitacoras->avg('nota'), 2);
+        // $promedioCalculado = round($bitacoras->avg('nota'), 2);
+        $promedioCalculado = round($evaluadas->avg('nota'), 2);
 
         return response()->json([
             'success' => true,
@@ -1156,21 +1223,59 @@ class JefeController extends Controller
 
         $request->validate([
             'id_inscripcion' => 'required|exists:inscripcion,id_inscripcion',
-            'promedio' => 'required|numeric',
+            // 'promedio' => 'required|numeric',
+            'promedio' => 'nullable|numeric',
             'nota_final' => 'required|numeric|min:0|max:100',
         ]);
+
+        $esInscripcionDelJefe = Inscripcion::where('id_inscripcion', $request->id_inscripcion)
+            ->where('idU_jefe', $jefe->idU_jefe)
+            ->exists();
+
+        if (!$esInscripcionDelJefe) {
+            return response()->json(['message' => 'No autorizado para generar el informe de esta inscripción.'], 403);
+        }
 
         // Iniciar la transacción
         DB::beginTransaction();
 
         try {
+            $inscripcionBloqueada = Inscripcion::with('pasantia')
+                ->lockForUpdate()
+                ->find($request->id_inscripcion);
+
+            $error = null;
+            if ($inscripcionBloqueada->estado === 'finalizado' || InformeFin::where('id_inscripcion', $inscripcionBloqueada->id_inscripcion)->exists()) {
+                $error = 'El pasante ya cuenta con un Informe Final registrado para esta pasantía.';
+            } elseif ($inscripcionBloqueada->pasantia->estado === 'ABIERTA') {
+                $error = 'La pasantía todavía está abierta a inscripciones; inicie la pasantía antes de generar el informe.';
+            }
+
+            $idsActividades = Actividad::where('id_pasantia', $inscripcionBloqueada->id_pasantia)->pluck('id_actividad');
+            $evaluaciones = BitacoraEva::where('idU_pasante', $inscripcionBloqueada->idU_pasante)
+                ->whereIn('id_actividad', $idsActividades)
+                ->get()
+                ->unique('id_actividad');
+
+            if (!$error && ($idsActividades->isEmpty() || $evaluaciones->count() < $idsActividades->count())) {
+                $error = "El pasante tiene actividades pendientes ({$evaluaciones->count()} de {$idsActividades->count()} evaluadas).";
+            }
+
+            if ($error) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'message' => $error], 422);
+            }
+
+            $promedioCalculado = round($evaluaciones->avg('nota'), 2);
+
             // Determinar el resultado cualitativo de la pasantía
             $resultado = $request->nota_final >= 51 ? 'APROBADO' : 'REPROBADO';
 
             // Guardar en la tabla INFORME_FIN
             InformeFin::create([
                 'id_inscripcion' => $request->id_inscripcion,
-                'promedio' => $request->promedio,
+                // 'promedio' => $request->promedio,
+                'promedio' => $promedioCalculado,
                 'nota_final' => $request->nota_final,
                 'resultado' => $resultado,
                 'fecha' => now(),
@@ -1178,29 +1283,41 @@ class JefeController extends Controller
             ]);
 
             // Confirmar los cambios si todo sale bien
-            DB::commit();
+            // DB::commit();
 
             // actualizar estado del inscripcion a 'finalizado' para que no se puedan hacer más cambios
             $inscripcion = Inscripcion::find($request->id_inscripcion);
             $inscripcion->update(['estado' => 'finalizado']);
 
+            DB::commit();
+
             // obtener id_pasantia para redirigir a la vista de historial de informes
             $id_pasantia = $inscripcion->id_pasantia;
 
-            return redirect()->route('jefe.informes.historial', ['id_pasantia' => $id_pasantia])
-                ->with('success', 'El Informe Final ha sido generado y guardado exitosamente.');
+            return response()->json([
+                'success' => true,
+                'message' => 'El Informe Final ha sido generado y guardado exitosamente.',
+                'id_pasantia' => $id_pasantia,
+                'promedio' => $promedioCalculado,
+            ], 201);
+            // return redirect()->route('jefe.informes.historial', ['id_pasantia' => $id_pasantia])
+            //     ->with('success', 'El Informe Final ha sido generado y guardado exitosamente.');
             // return redirect()->route('jefe.dashboard')->with('success', 'El Informe Final ha sido generado y guardado exitosamente.');
 
         } catch (\Exception $e) {
             // Deshacer los cambios en caso de cualquier error
             DB::rollBack();
             // Registrar el error en los logs para auditoría
-            // Log::error('Error al generar el informe final: ' . $e->getMessage());
+            \Log::error('Error al generar el informe final: ' . $e->getMessage());
             // dd($e->getMessage());
 
-            return redirect()->back()
-                ->withInput()
-                ->with('error', 'Ocurrió un error al procesar el informe. Inténtelo de nuevo.');
+            return response()->json([
+                'success' => false,
+                'message' => 'Ocurrió un error al procesar el informe. Inténtelo de nuevo.',
+            ], 500);
+            // return redirect()->back()
+            //     ->withInput()
+            //     ->with('error', 'Ocurrió un error al procesar el informe. Inténtelo de nuevo.');
         }
     }
 

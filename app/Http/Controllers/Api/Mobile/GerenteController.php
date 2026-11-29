@@ -10,15 +10,22 @@ use App\Models\JefePas;
 use App\Models\Comentario;
 use App\Models\Pasantia;
 use App\Models\Actividad;
+use App\Models\BitacoraEva;
+use App\Models\ProgresoAct;
 use App\Traits\Notificable;
+use App\Traits\SincronizaEstadosInscripciones;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 
 class GerenteController extends Controller
 {
     use Notificable;
+    use SincronizaEstadosInscripciones;
 
     public function estadisticas()
     {
@@ -31,7 +38,11 @@ class GerenteController extends Controller
                 'total_pasantes' => Inscripcion::whereHas('pasantia', function($q) use ($empresa) {
                     $q->where('id_empresa', $empresa->id_empresa);
                 })->distinct('idU_pasante')->count('idU_pasante'),
-                'total_jefes' => JefePas::where('id_empresa', $empresa->id_empresa)->count(),
+                // 'total_jefes' => JefePas::where('id_empresa', $empresa->id_empresa)->count(),
+                'total_jefes' => JefePas::where('id_empresa', $empresa->id_empresa)
+                    ->whereHas('user', function($q) {
+                        $q->where('estado_cuenta', true)->where('estado_aprobacion', 'aprobado');
+                    })->count(),
                 'calificacion_promedio' => round(Comentario::whereHas('pasantia', function($q) use ($empresa) {
                     $q->where('id_empresa', $empresa->id_empresa);
                 })->avg('calificacion') ?? 0, 1),
@@ -69,9 +80,9 @@ class GerenteController extends Controller
             'nombre' => 'required|string|max:50',
             'ap_paterno' => 'required|string|max:50',
             'ap_materno' => 'required|string|max:50',
-            'ci' => 'required|string|max:20',
+            'ci' => 'required|string|max:20|unique:usuario,ci,' . $user->idUser . ',idUser',
             'numero_cel' => 'required|string|max:20',
-            'correo' => 'required|email|unique:usuario,correo,' . $user->idUser . ',idUser',
+            'correo' => 'required|email|max:100|unique:usuario,correo,' . $user->idUser . ',idUser',
             'fecha_nac' => 'required|date',
             'nro_secun' => 'nullable|string|max:20',
         ]);
@@ -87,8 +98,8 @@ class GerenteController extends Controller
         $user = Auth::user();
         
         $request->validate([
-            'nombre_user' => 'required|string|max:255|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
-            'correo' => 'required|email|max:255|unique:usuario,correo,' . $user->idUser . ',idUser',
+            'nombre_user' => 'required|string|max:100|unique:usuario,nombre_user,' . $user->idUser . ',idUser',
+            'correo' => 'required|email|max:100|unique:usuario,correo,' . $user->idUser . ',idUser',
         ]);
         
         $user->update([
@@ -150,7 +161,7 @@ class GerenteController extends Controller
         }
         
         $request->validate([
-            'nombre' => 'required|string|max:100',
+            'nombre' => 'required|string|max:100|unique:empresa,nombre,' . $empresa->id_empresa . ',id_empresa',
             'direccion' => 'nullable|string|max:200',
             'telefono' => 'nullable|string|max:20',
             'email' => 'nullable|email|max:100',
@@ -167,22 +178,31 @@ class GerenteController extends Controller
         $empresa = $user->gerente->empresa;
         
         $request->validate([
-            'nombre_pas' => 'required|string|max:255',
-            'mencion' => 'required|string',
+            // 'nombre_pas' => 'required|string|max:255',
+            // 'mencion' => 'required|string',
+            'nombre_pas' => 'required|string|max:150',
+            'mencion' => 'required|string|max:100',
             'cupos' => 'required|integer|min:1|max:20',
-            'turno' => 'required|string',
+            // 'turno' => 'required|string',
+            'turno' => 'required|string|max:20',
             'carga_horaria' => 'nullable|integer|min:0',
             'detalles_horario' => 'nullable|string',
             'fecha_ini' => 'required|date',
             'fecha_fin' => 'required|date|after:fecha_ini',
-            'actividades' => 'required|array|min:1',
-            'actividades.*.nombre_act' => 'required|string|max:255',
+            // 'actividades' => 'required|array|min:1',
+            'actividades' => 'nullable|array',
+            // 'actividades.*.nombre_act' => 'required|string|max:255',
+            'actividades.*.nombre_act' => 'required|string|max:150',
             'actividades.*.tipo' => 'required|string|in:OPERATIVA,TECNICA',
             'actividades.*.descripcion' => 'nullable|string',
-            'actividades.*.fecha_ini' => 'required|date',
-            'actividades.*.fecha_fin' => 'required|date|after_or_equal:actividades.*.fecha_ini',
+            // 'actividades.*.fecha_ini' => 'required|date',
+            // 'actividades.*.fecha_fin' => 'required|date|after_or_equal:actividades.*.fecha_ini',
+            'actividades.*.fecha_ini' => 'required|date|after_or_equal:fecha_ini|before_or_equal:fecha_fin',
+            'actividades.*.fecha_fin' => 'required|date|after_or_equal:actividades.*.fecha_ini|before_or_equal:fecha_fin',
         ]);
-        
+
+        DB::transaction(function () use ($request, $empresa) {
+
         $pasantia = Pasantia::create([
             'nombre_pas' => $request->nombre_pas,
             'estado' => 'ABIERTA',
@@ -197,7 +217,8 @@ class GerenteController extends Controller
             'id_empresa' => $empresa->id_empresa,
         ]);
         
-        foreach ($request->actividades as $actividad) {
+        // foreach ($request->actividades as $actividad) {
+        foreach ($request->input('actividades') ?? [] as $actividad) {
             Actividad::create([
                 'nombre_act' => $actividad['nombre_act'],
                 'tipo' => $actividad['tipo'],
@@ -207,7 +228,9 @@ class GerenteController extends Controller
                 'id_pasantia' => $pasantia->id_pasantia,
             ]);
         }
-        
+
+        });
+
         return response()->json(['message' => 'Pasantía publicada exitosamente'], 201);
     }
 
@@ -224,7 +247,8 @@ class GerenteController extends Controller
             ->orderBy('fecha_ini', 'desc')
             ->get()
             ->map(function($pasantia) {
-                $inscritos = $pasantia->inscripciones->count();
+                // $inscritos = $pasantia->inscripciones->count();
+                $inscritos = $pasantia->inscripciones->whereIn('estado', Pasantia::ESTADOS_QUE_OCUPAN_CUPO)->count();
                 $cuposDisponibles = $pasantia->cupos - $inscritos;
                 
                 return [
@@ -269,10 +293,12 @@ class GerenteController extends Controller
         $pasantia = Pasantia::where('id_empresa', $empresa->id_empresa)
             ->findOrFail($id);
         
-        $inscritos = $pasantia->inscripciones()->count();
-        
+        // $inscritos = $pasantia->inscripciones()->count();
+        $inscritos = $pasantia->cuposOcupados();
+
         $request->validate([
-            'cupos' => 'required|integer|min:' . $inscritos . '|max:100'
+            // 'cupos' => 'required|integer|min:' . $inscritos . '|max:100'
+            'cupos' => 'required|integer|min:' . max(1, $inscritos) . '|max:100'
         ]);
         
         $nuevosCupos = $request->cupos;
@@ -306,15 +332,22 @@ class GerenteController extends Controller
             return response()->json(['message' => 'La pasantía no está en estado INICIADO'], 400);
         }
         
-        $inscritosCount = $pasantia->inscripciones()->count();
+        // $inscritosCount = $pasantia->inscripciones()->count();
+        $inscritosCount = $pasantia->cuposOcupados();
         $cuposDisponibles = $pasantia->cupos - $inscritosCount;
-        
-        if ($cuposDisponibles == 0) {
+
+        // if ($cuposDisponibles == 0) {
+        if ($cuposDisponibles <= 0) {
             return response()->json(['message' => 'Debe existir al menos un cupo disponible'], 400);
         }
-        
-        $pasantia->update(['estado' => 'ABIERTA']);
-        
+
+        // $pasantia->update(['estado' => 'ABIERTA']);
+        DB::transaction(function () use ($pasantia) {
+            $pasantia->update(['estado' => 'ABIERTA']);
+            $this->sincronizarInscripcionesDePasantia($pasantia);
+            $pasantia->recalcularCuposDisponibles();
+        });
+
         return response()->json(['message' => 'Pasantía abierta correctamente']);
     }
 
@@ -334,9 +367,56 @@ class GerenteController extends Controller
             return response()->json(['message' => 'La pasantía no está en estado ABIERTA'], 400);
         }
         
-        $pasantia->update(['estado' => 'INICIADO']);
-        
+        // $pasantia->update(['estado' => 'INICIADO']);
+        DB::transaction(function () use ($pasantia) {
+            $pasantia->update(['estado' => 'INICIADO']);
+            $this->sincronizarInscripcionesDePasantia($pasantia);
+            $pasantia->recalcularCuposDisponibles();
+        });
+
         return response()->json(['message' => 'Inscripciones cerradas correctamente']);
+    }
+
+    // =============================================
+    // FINALIZAR PASANTÍA
+    // =============================================
+    public function finalizarPasantia($id)
+    {
+        $user = Auth::user();
+        $empresa = $user->gerente->empresa;
+
+        $pasantia = Pasantia::where('id_empresa', $empresa->id_empresa)
+            ->where('id_pasantia', $id)
+            ->firstOrFail();
+
+        if ($pasantia->estado !== 'INICIADO') {
+            return response()->json(['message' => 'Solo se puede finalizar una pasantía en estado INICIADO'], 422);
+        }
+
+        DB::transaction(function () use ($pasantia) {
+            $pasantia->update(['estado' => 'FINALIZADO']);
+            $this->sincronizarInscripcionesDePasantia($pasantia);
+            $pasantia->recalcularCuposDisponibles();
+        });
+
+        $pasantesIds = Inscripcion::where('id_pasantia', $pasantia->id_pasantia)
+            ->whereIn('estado', Pasantia::ESTADOS_QUE_OCUPAN_CUPO)
+            ->pluck('idU_pasante')
+            ->toArray();
+
+        $this->crearNotificacionesMultiples(
+            $pasantesIds,
+            'pasante',
+            'Pasantía finalizada',
+            "La pasantía \"{$pasantia->nombre_pas}\" ha finalizado.",
+            'pasantia',
+            '/pasante/inscripciones/finalizadas'
+        );
+
+        return response()->json([
+            'message' => 'Pasantía finalizada correctamente',
+            'estado' => $pasantia->estado,
+        ]);
     }
 
     // =============================================
@@ -367,6 +447,7 @@ class GerenteController extends Controller
                     'matricula' => $inscripcion->pasante->matricula,
                     'semestre' => $inscripcion->pasante->semestre,
                     'mencion' => $inscripcion->pasante->mencion,
+                    'estado' => $inscripcion->estado,
                     'fecha_insc' => $inscripcion->fecha_insc ? $inscripcion->fecha_insc ->format('Y-m-d') : null,
                     'hora_insc' => $inscripcion->hora_insc,
                     'jefe' => $inscripcion->jefe ? [
@@ -515,6 +596,10 @@ class GerenteController extends Controller
             ->where('id_pasantia', $id)
             ->firstOrFail();
 
+        if (!$pasantia->jefeResponsable) {
+            return response()->json(['message' => 'La pasantía no tiene un jefe asignado'], 422);
+        }
+
         $this->crearNotificacion(
             $pasantia->jefeResponsable->idU_jefe,
             'jefe',
@@ -542,10 +627,12 @@ class GerenteController extends Controller
             ->firstOrFail();
         
         $request->validate([
-            'nombre_act' => 'required|string|max:255',
+            // 'nombre_act' => 'required|string|max:255',
+            'nombre_act' => 'required|string|max:150',
             'tipo' => 'required|string|in:OPERATIVA,TECNICA',
             'descripcion' => 'nullable|string',
-            'fecha_ini' => 'required|date|after_or_equal:' . $pasantia->fecha_ini,
+            // 'fecha_ini' => 'required|date|after_or_equal:' . $pasantia->fecha_ini,
+            'fecha_ini' => 'required|date|after_or_equal:' . $pasantia->fecha_ini . '|before_or_equal:' . $pasantia->fecha_fin,
             'fecha_fin' => 'required|date|before_or_equal:' . $pasantia->fecha_fin . '|after_or_equal:fecha_ini',
         ]);
         
@@ -584,14 +671,30 @@ class GerenteController extends Controller
         $fechaIniAnterior = $actividad->fecha_ini;
         $fechaFinAnterior = $actividad->fecha_fin;
         
+        // $request->validate([
+        //     'nombre_act' => 'sometimes|string|max:255',
+        //     'tipo' => 'sometimes|string|in:OPERATIVA,TECNICA',
+        //     'descripcion' => 'nullable|string',
+        //     'fecha_ini' => 'sometimes|date|after_or_equal:' . $pasantia->fecha_ini,
+        //     'fecha_fin' => 'sometimes|date|before_or_equal:' . $pasantia->fecha_fin . '|after_or_equal:fecha_ini',
+        // ]);
         $request->validate([
-            'nombre_act' => 'sometimes|string|max:255',
+            'nombre_act' => 'sometimes|string|max:150',
             'tipo' => 'sometimes|string|in:OPERATIVA,TECNICA',
             'descripcion' => 'nullable|string',
-            'fecha_ini' => 'sometimes|date|after_or_equal:' . $pasantia->fecha_ini,
-            'fecha_fin' => 'sometimes|date|before_or_equal:' . $pasantia->fecha_fin . '|after_or_equal:fecha_ini',
+            'fecha_ini' => 'sometimes|date|after_or_equal:' . $pasantia->fecha_ini . '|before_or_equal:' . $pasantia->fecha_fin,
+            'fecha_fin' => 'sometimes|date|after_or_equal:' . $pasantia->fecha_ini . '|before_or_equal:' . $pasantia->fecha_fin,
         ]);
-        
+
+        $fechaIniEfectiva = Carbon::parse($request->input('fecha_ini', $actividad->fecha_ini))->startOfDay();
+        $fechaFinEfectiva = Carbon::parse($request->input('fecha_fin', $actividad->fecha_fin))->startOfDay();
+
+        if ($fechaFinEfectiva->lt($fechaIniEfectiva)) {
+            throw ValidationException::withMessages([
+                'fecha_fin' => 'La fecha de fin debe ser igual o posterior a la fecha de inicio de la actividad.',
+            ]);
+        }
+
         $actividad->update($request->only(['nombre_act', 'tipo', 'descripcion', 'fecha_ini', 'fecha_fin']));
         
         // OBTENER FECHAS NUEVAS DESPUÉS DE ACTUALIZAR
@@ -644,7 +747,16 @@ class GerenteController extends Controller
         if ($actividad->pasantia->id_empresa != $empresa->id_empresa) {
             return response()->json(['message' => 'No autorizado'], 403);
         }
-        
+
+        $tieneRegistros = BitacoraEva::where('id_actividad', $actividad->id_actividad)->exists()
+            || ProgresoAct::where('id_actividad', $actividad->id_actividad)->exists();
+
+        if ($tieneRegistros) {
+            return response()->json([
+                'message' => 'No se puede eliminar la actividad porque ya tiene avances o evaluaciones registradas.'
+            ], 422);
+        }
+
         $actividad->delete();
         
         return response()->json(['message' => 'Actividad eliminada correctamente']);
@@ -723,7 +835,9 @@ class GerenteController extends Controller
                 // Contar pasantes asignados
                 $pasantesAsignados = Inscripcion::where('idU_jefe', $jefe->idU_jefe)
                     ->whereHas('pasantia', function($q) use ($jefe) {
-                        $q->where('id_empresa', $jefe->id_empresa);
+                        // $q->where('id_empresa', $jefe->id_empresa);
+                        $q->where('id_empresa', $jefe->id_empresa)
+                          ->whereNotIn('estado', ['FINALIZADO', 'CANCELADO']);
                     })
                     ->count();
                 
@@ -763,7 +877,11 @@ class GerenteController extends Controller
         
         $nuevoEstado = !$jefe->user->estado_cuenta;
         $jefe->user->update(['estado_cuenta' => $nuevoEstado]);
-        
+
+        if (!$nuevoEstado) {
+            $jefe->user->tokens()->delete();
+        }
+
         return response()->json([
             'message' => $nuevoEstado ? 'Jefe activado' : 'Jefe desactivado',
             'estado' => $nuevoEstado
@@ -876,6 +994,7 @@ class GerenteController extends Controller
         
         $solicitante->update([
             'estado_aprobacion' => 'rechazado',
+            'estado_cuenta' => false,
         ]);
         
         return response()->json(['message' => 'Solicitud rechazada']);
